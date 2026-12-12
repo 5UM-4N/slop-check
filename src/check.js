@@ -220,7 +220,7 @@ function readLookahead(lines, comments, index) {
   return result;
 }
 
-const RUST_CFG_TEST = /^#\[cfg\(test\)\]/;
+const RUST_TEST_ATTR = /^#\[(?:cfg\(test\)|(?:[A-Za-z_][A-Za-z0-9_]*::)*test(?:\s*\([^)]*\))?)\]/;
 
 // Blanks Rust string and char literals and cuts a line comment, so only real braces are
 // counted. A lifetime such as `'a` has no closing quote and is left alone.
@@ -231,9 +231,10 @@ function rustBraceCode(text) {
     .split('//')[0];
 }
 
-// Rust keeps unit tests next to the code, in an item under `#[cfg(test)]` (#148). Marks
-// the lines from that attribute to the item's closing brace, or to its `;` when it has
-// no body (`mod tests;`). A gap in the line numbers hides the item's end, so it stops there.
+// Rust keeps unit tests next to the code, in an item under `#[cfg(test)]` (#148),
+// `#[test]`, or a runner attribute like `#[tokio::test]` (#170). Marks the lines from
+// that attribute to the item's closing brace, or to its `;` when it has no body
+// (`mod tests;`). A gap in the line numbers hides the item's end, so it stops there.
 function findRustTestLines(lines, comments) {
   const marked = new Set();
   let active = false;
@@ -245,7 +246,7 @@ function findRustTestLines(lines, comments) {
     }
     const code = comments[i].isCommentLine ? '' : rustBraceCode(lines[i].text);
     if (!active) {
-      if (!RUST_CFG_TEST.test(code.trim())) {
+      if (!RUST_TEST_ATTR.test(code.trim())) {
         continue;
       }
       active = true;

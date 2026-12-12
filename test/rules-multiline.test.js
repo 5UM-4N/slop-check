@@ -614,8 +614,33 @@ describe('Rust #[cfg(test)] items (#148)', () => {
     ]), [41]);
   });
 
+  test('reads standalone #[test] and runner test functions as test code (#170)', () => {
+    assert.deepEqual(debugLines(lines(
+      '#[test]',
+      'fn standalone_test() {',
+      '    dbg!(1);',
+      '}',
+      '',
+      '#[tokio::test]',
+      'async fn async_test() {',
+      '    dbg!(2);',
+      '}',
+      '',
+      '#[tokio::test(flavor = "multi_thread")]',
+      '#[ignore]',
+      'async fn configured_test() {',
+      '    dbg!(3);',
+      '}',
+      '',
+      'pub fn prod() {',
+      '    dbg!(4);',
+      '}',
+    )), [18]);
+  });
+
   test('other cfg attributes and other languages are not test code', () => {
     assert.deepEqual(debugLines(lines('#[cfg(feature = "trace")]', 'fn trace() {', '    dbg!(1);', '}')), [3]);
+    assert.deepEqual(debugLines(lines('#[test_helper]', 'fn helper() {', '    dbg!(1);', '}')), [3]);
     const js = checkFile({ path: 'a.js', lines: lines('// #[cfg(test)]', 'function a() {', '  console.debug(x);', '}').map(([number, text]) => ({ number, text })) }, DEFAULT_RULES);
     assert.ok(js.some((finding) => finding.rule === 'debug-leftover'));
   });
