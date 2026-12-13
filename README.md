@@ -258,7 +258,7 @@ it to add more: `npx @tisankan/slop-check --ignore docs --ignore "**/*.generated
 
 Dependencies, build output, lockfiles, minified files and generated code (`*.pb.go`, `*_pb2.py`, `*_pb2_grpc.py`, `*.g.dart`, `*.freezed.dart`, `*.pb.dart`, `*.pbenum.dart`, `*.pbgrpc.dart`, `*.pbjson.dart`) are skipped already.
 A Go file whose header holds the [generated-code marker](https://go.dev/s/generatedcode) (`// Code generated ... DO NOT EDIT.`) is skipped too, whatever its name.
-Add `slop-check-ignore` anywhere on a line to skip that line.
+Add `slop-check-ignore` anywhere on a line to skip that line, or list rule ids after it (`slop-check-ignore empty-catch` or `slop-check-ignore empty-catch, restating-comment`) to skip only those rules. Any other text after the marker (such as `slop-check-ignore: test fixture`) still skips the whole line.
 
 ## Git pre-commit hook
 
