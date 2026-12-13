@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, appendFileSync, mkdirSync, symlinkSync } from 'node:fs';
+import { writeFileSync, appendFileSync, mkdirSync, symlinkSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCheck } from '../src/run.js';
 import { SlopCheckError } from '../src/git.js';
@@ -117,6 +117,20 @@ test('diff modes read multiline openers on unchanged lines', (t) => {
   const staged = runCheck({ cwd: dir, mode: 'staged' });
   assert.deepEqual(staged.findings, []);
   assert.equal(staged.addedLines, 1);
+});
+
+// A root user can read any file, so the test cannot make one unreadable there.
+const canDenyRead = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+test('all mode fails on a tracked file it cannot read instead of leaving it out', { skip: !canDenyRead }, (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'secret.js', 'debugger;\n');
+  chmodSync(join(dir, 'secret.js'), 0o000);
+  try {
+    assert.throws(() => runCheck({ cwd: dir, mode: 'all' }), { code: 'EACCES' });
+  } finally {
+    chmodSync(join(dir, 'secret.js'), 0o644);
+  }
 });
 
 test('all mode scans every tracked file', (t) => {
