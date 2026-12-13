@@ -283,41 +283,45 @@ function promiseResultIsUsed(code) {
 
 const CPP_EXTS = new Set(['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx', 'h']);
 
-// Drop template or generic argument lists, so a comma and its space inside
-// `<...>` do not read as a second token (#149). Nesting is kept track of.
+// Empties each template or generic argument list to `<>`, so a comma and its space
+// inside `<...>` do not read as a second token (#149). Nesting is kept track of. When
+// the brackets do not balance, as with a shift in `Error<1 << 2> e`, the text is kept.
 function withoutGenericArguments(text) {
   let out = '';
   let depth = 0;
   for (const ch of text) {
     if (ch === '<') {
+      if (depth === 0) {
+        out += ch;
+      }
       depth += 1;
-      continue;
-    }
-    if (ch === '>' && depth > 0) {
+    } else if (ch === '>' && depth > 0) {
       depth -= 1;
-      continue;
-    }
-    if (depth === 0) {
+      if (depth === 0) {
+        out += ch;
+      }
+    } else if (depth === 0) {
       out += ch;
     }
   }
-  return out;
+  return depth === 0 ? out : text;
 }
+
+// A name right after the closing `>`, as in `std::pair<int, int>e`, still names the error.
+const NAME_AFTER_GENERIC = />\w/;
 
 function isTypeOnlyCatch(error, ext) {
   if (ext === 'php') {
     return !error.includes('$');
   }
   if (ext === 'cs') {
-    return !/\s/.test(withoutGenericArguments(error));
+    const type = withoutGenericArguments(error);
+    return !/\s/.test(type) && !NAME_AFTER_GENERIC.test(type);
   }
   if (CPP_EXTS.has(ext)) {
     // `std::exception&e` names its error even without a space after the & or * (#144).
-    return (
-      error === '...' ||
-      /[&*]$/.test(error) ||
-      !/[\s&*]/.test(withoutGenericArguments(error.replace(/^const\s+/, '')))
-    );
+    const type = withoutGenericArguments(error.replace(/^const\s+/, ''));
+    return error === '...' || /[&*]$/.test(error) || (!/[\s&*]/.test(type) && !NAME_AFTER_GENERIC.test(type));
   }
   return false;
 }

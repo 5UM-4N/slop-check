@@ -124,6 +124,10 @@ describe('empty-catch', () => {
     // The named forms are still flagged.
     assert.ok(flagged('a.cpp', 'std::pair<int, int>& e'));
     assert.ok(flagged('a.cs', 'MyEx<A, B> e'));
+    // A name glued to the closing `>`, and a shift that leaves the brackets unbalanced.
+    assert.ok(flagged('a.cpp', 'std::pair<int, int>e'));
+    assert.ok(flagged('a.cs', 'MyEx<A,B>e'));
+    assert.ok(flagged('a.cpp', 'Error<1 << 2> e'));
   });
   test('leaves handled errors alone', () => {
     assert.ok(!ruleIds('a.js', lines('} catch (e) { log(e) }')).includes('empty-catch'));

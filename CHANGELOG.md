@@ -31,7 +31,6 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
-
 - `empty-catch` no longer flags a catch that names only a generic type whose arguments carry a
   comma, such as `catch (MyEx<A, B>)` in C# or `catch (std::pair<int, int>)` in C++. A catch
   that also names the error stays flagged ([#149](https://github.com/tisankanj/slop-check/issues/149)).
@@ -42,7 +41,6 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 - Comment rules ignore text inside JavaScript and TypeScript template literals, Go raw
   strings, and Python triple-quoted strings used as values, also when the string starts on
   a line the change did not touch ([#67](https://github.com/tisankanj/slop-check/issues/67)).
-
 
 - An `ignore` pattern that repeats `**/` or `**` no longer stalls slop-check. Ten `**/` in a row
   took 27 seconds for each file 30 folders deep, and each extra one took about 4.5 times longer.
