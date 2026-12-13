@@ -8,7 +8,7 @@ import { enabledRules, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
 import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommits, getDiffText, readSourceLines, requireCommits } from './git.js';
-import { getExtension, getLanguage } from './languages.js';
+import { getExtension, getLanguage, getRuleExtension } from './languages.js';
 import { scoreFindings } from './score.js';
 
 // Enough for a licence block and a `//go:build` line ahead of the marker.
@@ -83,7 +83,7 @@ export function runCheck(options) {
 
   const findings = [];
   for (const file of files) {
-    const sourceLines = options.mode !== 'all' && tracksMultilineStrings(getExtension(file.path))
+    const sourceLines = options.mode !== 'all' && tracksMultilineStrings(getRuleExtension(file.path))
       ? readSourceLines(root, file.path, options.mode === 'staged')
       : null;
     findings.push(...checkFile({ ...file, sourceLines }, enabled));

@@ -31,6 +31,9 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- Comment rules ignore Ruby and shell heredoc contents, including when the opener is
+  on an unchanged line ([#180](https://github.com/tisankanj/slop-check/issues/180)).
+
 - Comment rules ignore text inside JavaScript and TypeScript template literals, Go raw
   strings, and Python triple-quoted strings used as values, also when the string starts on
   a line the change did not touch ([#67](https://github.com/tisankanj/slop-check/issues/67)).
