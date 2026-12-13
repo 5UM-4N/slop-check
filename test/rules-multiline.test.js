@@ -506,18 +506,43 @@ describe('comments inside Ruby and shell heredocs (#180)', () => {
     });
 
     test(`does not open heredocs inside strings or comments in ${path}`, () => {
+      // In shell, `items << item` opens a heredoc, so the shift there is arithmetic.
       assert.deepEqual(findings(path,
-        'items << item',
+        path.endsWith('.rb') ? 'items << item' : 'echo $((a << b))',
         'echo "<<EOF"',
         "echo '<<EOF'",
         '# <<EOF',
         '# Let me check',
       ), ['narration-comment:5']);
-      assert.deepEqual(findings(path,
-        'echo "opening', '<<EOF', 'closing"', '# Let me check',
-      ), ['narration-comment:4']);
+      // Ruby strings are read one line at a time (see the regex test below).
+      if (path !== 'notes.rb') {
+        assert.deepEqual(findings(path,
+          'echo "opening', '<<EOF', 'closing"', '# Let me check',
+        ), ['narration-comment:4']);
+      }
     });
   }
+
+  test('a quote in a Ruby regex does not hide the comments below it', () => {
+    assert.deepEqual(findings('notes.rb',
+      'ok = str.match?(/["\\\\]/)', "rule %r/'/, Str", '# Let me check',
+    ), ['narration-comment:3']);
+  });
+
+  test('a shift does not open a heredoc', () => {
+    assert.deepEqual(findings('notes.rb', 'x = a<<b', 'y = 1', '# Let me check'), ['narration-comment:3']);
+    assert.deepEqual(findings('run.sh', 'echo $((1<<n))', 'x=1', '# Let me check'), ['narration-comment:3']);
+  });
+
+  test('shell heredocs may put a space or a backslash before the word', () => {
+    for (const opener of ['cat << EOF', 'cat <<\\EOF', "cat <<- 'EOF'"]) {
+      assert.deepEqual(findings('run.sh', opener, '# Let me check', 'EOF', '# Let me check'), ['narration-comment:4'], opener);
+    }
+  });
+
+  test('a backslash in shell single quotes does not escape the closing quote', () => {
+    assert.deepEqual(findings('run.sh', "x='\\'", '# Let me check'), ['narration-comment:2']);
+  });
 
   test('respects Ruby indentation and queues multiple heredocs', () => {
     assert.deepEqual(findings('notes.rb',

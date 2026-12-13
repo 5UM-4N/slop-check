@@ -8,7 +8,12 @@ const MARKERS = { slash: '//', hash: '#', dash: '--' };
 // that closes it, or nothing. A `*` glued to a name or a paren is code: a pointer write
 // such as `*out = 0` (#34).
 export const BLOCK_LINE_STAR = /^\*(?:[\s*/]|$)/;
-const HEREDOC_EXTENSIONS = new Set(['rb', 'sh', 'bash', 'zsh']);
+const SHELL_EXTENSIONS = new Set(['sh', 'bash', 'zsh']);
+const HEREDOC_EXTENSIONS = new Set(['rb', ...SHELL_EXTENSIONS]);
+// Ruby heredocs take no space after `<<`, since `a << b` is a shift. Shell allows one,
+// and a backslash before the word, as in `cat << EOF` and `cat <<\EOF`.
+const RUBY_HEREDOC = /^<<([-~]?)(?:'(\w+)'|"(\w+)"|([A-Za-z_]\w*))/;
+const SHELL_HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\?([A-Za-z_]\w*))/;
 const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go']);
 
 export function tracksMultilineStrings(extension) {
@@ -108,6 +113,16 @@ function isRustLifetime(text, index) {
   return match !== null && text[index + match[0].length] !== "'";
 }
 
+// A `<<` that shifts bits instead of opening a heredoc: `a<<b` in Ruby, and anything
+// inside `((...))` arithmetic in shell, such as `$((1<<n))`.
+function isShift(text, index, extension) {
+  if (extension === 'rb') {
+    return /[\w)\]}]/.test(text[index - 1] || '');
+  }
+  const before = text.slice(0, index);
+  return before.lastIndexOf('((') > before.lastIndexOf('))');
+}
+
 function findInlineMarker(text, marker, extension, state) {
   let quote = state?.quote ?? null;
   // Each open ${...} expression has its own brace depth; a nested template
@@ -118,7 +133,9 @@ function findInlineMarker(text, marker, extension, state) {
     const char = text[i];
 
     if (quote) {
-      if (char === '\\' && !(extension === 'go' && quote === '`')) {
+      // A backslash is plain text in a Go raw string and in shell single quotes.
+      const literal = (extension === 'go' && quote === '`') || (quote === "'" && SHELL_EXTENSIONS.has(extension));
+      if (char === '\\' && !literal) {
         i += 1;
       } else if (text.startsWith(quote, i)) {
         i += quote.length - 1;
@@ -149,9 +166,9 @@ function findInlineMarker(text, marker, extension, state) {
         i += 1;
         continue;
       }
-      if (text.startsWith('<<', i) && text[i - 1] !== '<' && text[i + 2] !== '<') {
-        const match = /^<<([-~]?)(?:'([A-Za-z0-9_]+)'|"([A-Za-z0-9_]+)"|([A-Za-z_][A-Za-z0-9_]*))/.exec(text.slice(i));
-        if (match && (match[1] !== '~' || extension === 'rb')) {
+      if (text.startsWith('<<', i) && text[i - 1] !== '<' && text[i + 2] !== '<' && !isShift(text, i, extension)) {
+        const match = (extension === 'rb' ? RUBY_HEREDOC : SHELL_HEREDOC).exec(text.slice(i));
+        if (match) {
           state.heredocs.push({ word: match[2] || match[3] || match[4], indent: match[1] });
           i += match[0].length - 1;
           continue;
@@ -207,8 +224,10 @@ function findInlineMarker(text, marker, extension, state) {
   }
 
   if (state) {
-    const multiline = (quote && HEREDOC_EXTENSIONS.has(extension))
-      || (quote === '`' && extension !== 'py') || quote?.length === 3;
+    // Ruby quotes stay on one line: a quote in a regex such as /["']/ would otherwise
+    // hide every comment below it. Shell strings have no such literal, so they carry.
+    const multiline = (quote && SHELL_EXTENSIONS.has(extension))
+      || (quote === '`' && BACKTICK_EXTENSIONS.has(extension)) || quote?.length === 3;
     state.quote = multiline ? quote : null;
   }
   return -1;
