@@ -39,6 +39,9 @@ function readInputs(env) {
     comment: comment === 'on-findings' ? comment : parseBooleanInput(comment),
     annotations: parseBooleanInput(env.INPUT_ANNOTATIONS),
     workingDirectory: (env['INPUT_WORKING-DIRECTORY'] || '').trim(),
+    // `scope: all` checks every tracked file, for a schedule or workflow_dispatch run where
+    // there is no diff to read (#91).
+    scope: (env.INPUT_SCOPE || '').trim().toLowerCase() === 'all' ? 'all' : 'diff',
     token: env['INPUT_GITHUB-TOKEN'] || '',
   };
 }
@@ -330,7 +333,9 @@ export async function runAction({ env, fetchFn, cwd }) {
       return { score: null, failed: true, exitCode: 2 };
     }
     requirePullRequestHead(env.GITHUB_EVENT_NAME, event, root);
-    result = runCheck({ cwd: workdir, mode: 'branch', baseSha: pickBaseSha(env.GITHUB_EVENT_NAME, event, root), config });
+    result = inputs.scope === 'all'
+      ? runCheck({ cwd: workdir, mode: 'all', config })
+      : runCheck({ cwd: workdir, mode: 'branch', baseSha: pickBaseSha(env.GITHUB_EVENT_NAME, event, root), config });
   } catch (error) {
     if (!(error instanceof SlopCheckError)) {
       throw error;
