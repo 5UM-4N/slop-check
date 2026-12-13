@@ -220,7 +220,7 @@ function readLookahead(lines, comments, index) {
   return result;
 }
 
-const RUST_TEST_ATTR = /^#\[(?:cfg\(test\)|(?:[A-Za-z_][A-Za-z0-9_]*::)*test(?:\s*\([^)]*\))?)\]/;
+const RUST_TEST_ATTR = /^#\[(?:cfg\(test\)\]|(?:[A-Za-z_][A-Za-z0-9_]*::)*test\s*(?:\(|\]))/;
 
 // Blanks Rust string and char literals and cuts a line comment, so only real braces are
 // counted. A lifetime such as `'a` has no closing quote and is left alone.
