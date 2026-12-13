@@ -24,6 +24,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- Comment rules ignore text inside JavaScript and TypeScript template literals, Go raw
+  strings, and Python triple-quoted strings used as values
+  ([#67](https://github.com/tisankanj/slop-check/issues/67)).
+
 - An `ignore` pattern that repeats `**/` or `**` no longer stalls slop-check. Ten `**/` in a row
   took 27 seconds for each file 30 folders deep, and each extra one took about 4.5 times longer.
   Patterns give the same results as before, except that `**` now also matches across a line

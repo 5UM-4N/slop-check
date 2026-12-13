@@ -103,6 +103,22 @@ test('staged mode ignores unstaged edits', (t) => {
   assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged' })), ['debug-leftover']);
 });
 
+test('diff modes read multiline openers on unchanged lines', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'prompt.js', 'const prompt = `\nWelcome\n`;\n// Let me check\n');
+  writeFileSync(join(dir, 'prompt.js'), 'const prompt = `\n// Let me know the total\n`;\n// Let me check\n');
+  git(dir, 'add', 'prompt.js');
+
+  const branch = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual(branch.findings, []);
+  assert.equal(branch.addedLines, 1);
+
+  writeFileSync(join(dir, 'prompt.js'), 'const prompt = 1;\n// Let me know the total\n');
+  const staged = runCheck({ cwd: dir, mode: 'staged' });
+  assert.deepEqual(staged.findings, []);
+  assert.equal(staged.addedLines, 1);
+});
+
 test('all mode scans every tracked file', (t) => {
   const dir = makeRepo(t);
   commitFile(dir, 'old.js', 'debugger;\n');
