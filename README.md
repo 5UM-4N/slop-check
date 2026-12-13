@@ -413,8 +413,9 @@ Thank you to everyone who has made slop-check better:
 [KiranSinha](https://github.com/KiranSinha872),
 [Tanveer Singh](https://github.com/tanveerchana),
 [Tira](https://github.com/dongheun89),
-[LittlePhantom20](https://github.com/Phantom6Paradise7) and
-[Hemino](https://github.com/miscos330).
+[LittlePhantom20](https://github.com/Phantom6Paradise7),
+[Hemino](https://github.com/miscos330) and
+[Beehtrix](https://github.com/Beehtrix).
 
 Want your name here? Pick up a [good first issue](https://github.com/tisankanj/slop-check/labels/good%20first%20issue).
 If you have already contributed, starring the repo also helps other developers find it.
