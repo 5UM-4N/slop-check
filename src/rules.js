@@ -283,16 +283,41 @@ function promiseResultIsUsed(code) {
 
 const CPP_EXTS = new Set(['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx', 'h']);
 
+// Drop template or generic argument lists, so a comma and its space inside
+// `<...>` do not read as a second token (#149). Nesting is kept track of.
+function withoutGenericArguments(text) {
+  let out = '';
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '<') {
+      depth += 1;
+      continue;
+    }
+    if (ch === '>' && depth > 0) {
+      depth -= 1;
+      continue;
+    }
+    if (depth === 0) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function isTypeOnlyCatch(error, ext) {
   if (ext === 'php') {
     return !error.includes('$');
   }
   if (ext === 'cs') {
-    return !/\s/.test(error);
+    return !/\s/.test(withoutGenericArguments(error));
   }
   if (CPP_EXTS.has(ext)) {
     // `std::exception&e` names its error even without a space after the & or * (#144).
-    return error === '...' || /[&*]$/.test(error) || !/[\s&*]/.test(error.replace(/^const\s+/, ''));
+    return (
+      error === '...' ||
+      /[&*]$/.test(error) ||
+      !/[\s&*]/.test(withoutGenericArguments(error.replace(/^const\s+/, '')))
+    );
   }
   return false;
 }
