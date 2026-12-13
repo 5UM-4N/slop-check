@@ -117,6 +117,14 @@ describe('empty-catch', () => {
     assert.ok(flagged('a.dart', 'e, _'));
     assert.ok(!flagged('a.dart', '_, stack'));
   });
+  test('reads a generic catch type with a comma but no name as deliberate (#149)', () => {
+    const flagged = (path, params) => ruleIds(path, lines(`} catch (${params}) {}`)).includes('empty-catch');
+    assert.ok(!flagged('a.cpp', 'std::pair<int, int>'));
+    assert.ok(!flagged('a.cs', 'MyEx<A, B>'));
+    // The named forms are still flagged.
+    assert.ok(flagged('a.cpp', 'std::pair<int, int>& e'));
+    assert.ok(flagged('a.cs', 'MyEx<A, B> e'));
+  });
   test('leaves handled errors alone', () => {
     assert.ok(!ruleIds('a.js', lines('} catch (e) { log(e) }')).includes('empty-catch'));
     assert.ok(!ruleIds('a.js', lines('} catch (e) {', '  log(e);')).includes('empty-catch'));
