@@ -64,6 +64,15 @@ test('pull_request uses the PR base sha and writes summary and output', async (t
   assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), 'score=25\nfindings=1\nlabel=Needs a once-over\n');
 });
 
+test('scope all checks every tracked file on a schedule run', async (t) => {
+  const { repo, env } = setup(t, { eventName: 'schedule', event: {}, inputs: { INPUT_SCOPE: 'all', INPUT_COMMENT: 'false' } });
+  const { fetchFn } = fakeFetch([]);
+  const result = await quietly(() => runAction({ env, fetchFn, cwd: repo }));
+  // The branch holds an empty catch, and a schedule run has no diff to find it in.
+  assert.deepEqual(result, { score: 25, failed: false });
+  assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /empty-catch/);
+});
+
 test('the findings output counts every finding', async (t) => {
   const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   commitFile(repo, 'c.js', 'debugger;\n');

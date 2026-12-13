@@ -9,6 +9,10 @@ inputs:
     description: Fail the job when the slop score is above this number (0 to 100). An empty input uses maxScore from .slopcheckrc.json if set.
     required: false
     default: ''
+  scope:
+    description: What to check. `diff` (the default) checks the changes since the base, as on a pull request. `all` checks every tracked file, which is what a schedule or workflow_dispatch run needs when there is no diff.
+    required: false
+    default: diff
   working-directory:
     description: Folder inside the workspace that holds the repository to check, for a repository checked out with actions/checkout path. It does not narrow the check to part of a repository; the whole repository that holds the folder is checked. Empty uses the workspace itself. A path outside the workspace fails the job.
     required: false
