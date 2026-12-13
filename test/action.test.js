@@ -64,13 +64,37 @@ test('pull_request uses the PR base sha and writes summary and output', async (t
   assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), 'score=25\nfindings=1\nlabel=Needs a once-over\n');
 });
 
+// A schedule run on main after the empty catch was merged: HEAD is the base, so there is no diff.
+function setupMergedSchedule(t, scope) {
+  const { repo, env } = setup(t, { eventName: 'schedule', event: {}, inputs: { INPUT_SCOPE: scope, INPUT_COMMENT: 'false' } });
+  git(repo, 'checkout', '-q', 'main');
+  git(repo, 'merge', '-q', '--ff-only', 'feature');
+  return { repo, env };
+}
+
 test('scope all checks every tracked file on a schedule run', async (t) => {
-  const { repo, env } = setup(t, { eventName: 'schedule', event: {}, inputs: { INPUT_SCOPE: 'all', INPUT_COMMENT: 'false' } });
+  const { repo, env } = setupMergedSchedule(t, 'all');
   const { fetchFn } = fakeFetch([]);
   const result = await quietly(() => runAction({ env, fetchFn, cwd: repo }));
-  // The branch holds an empty catch, and a schedule run has no diff to find it in.
   assert.deepEqual(result, { score: 25, failed: false });
   assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /empty-catch/);
+});
+
+test('scope diff on a schedule run checks nothing and does not suggest --all', async (t) => {
+  const { repo, env } = setupMergedSchedule(t, '');
+  const { fetchFn } = fakeFetch([]);
+  const result = await quietly(() => runAction({ env, fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: 0, failed: false });
+  const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+  assert.match(summary, /Nothing to check\./);
+  assert.doesNotMatch(summary, /--all/);
+});
+
+test('an unknown scope fails the job instead of checking the diff', async (t) => {
+  const { repo, env } = setupMergedSchedule(t, 'al');
+  const { fetchFn } = fakeFetch([]);
+  const result = await quietly(() => runAction({ env, fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
 });
 
 test('the findings output counts every finding', async (t) => {
@@ -364,6 +388,7 @@ test('the Action distinguishes usage errors from scores above the limit', (t) =>
     { cwd: repo, inputs: { 'INPUT_MAX-SCORE': '200' }, code: 2, message: 'slop-check: max-score must be' },
     { cwd: repo, inputs: { INPUT_COMMENT: 'maybe' }, code: 2, message: 'slop-check: comment must be' },
     { cwd: repo, inputs: { INPUT_ANNOTATIONS: 'maybe' }, code: 2, message: 'slop-check: annotations must be' },
+    { cwd: repo, inputs: { INPUT_SCOPE: 'al' }, code: 2, message: 'slop-check: scope must be diff or all' },
     { cwd: temp, inputs: {}, code: 2, message: 'slop-check: not inside a git repository' },
     { cwd: repo, inputs: { 'INPUT_MAX-SCORE': '10' }, code: 1, message: 'Slop score 25 is above max-score 10' },
   ];

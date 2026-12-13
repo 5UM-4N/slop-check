@@ -29,6 +29,16 @@ function parseBooleanInput(raw) {
   return null;
 }
 
+// `diff` (the default) or `all`. Any other value is a mistake in the workflow, so it
+// returns null and the job fails instead of quietly checking the diff.
+function parseScopeInput(raw) {
+  const normalized = (raw || '').trim().toLowerCase();
+  if (normalized === '' || normalized === 'diff') {
+    return 'diff';
+  }
+  return normalized === 'all' ? 'all' : null;
+}
+
 function readInputs(env) {
   const comment = (env.INPUT_COMMENT || '').trim().toLowerCase();
   const maxScoreText = (env['INPUT_MAX-SCORE'] || '').trim();
@@ -41,7 +51,7 @@ function readInputs(env) {
     workingDirectory: (env['INPUT_WORKING-DIRECTORY'] || '').trim(),
     // `scope: all` checks every tracked file, for a schedule or workflow_dispatch run where
     // there is no diff to read (#91).
-    scope: (env.INPUT_SCOPE || '').trim().toLowerCase() === 'all' ? 'all' : 'diff',
+    scope: parseScopeInput(env.INPUT_SCOPE),
     token: env['INPUT_GITHUB-TOKEN'] || '',
   };
 }
@@ -175,7 +185,7 @@ function commentMarker(folder) {
 }
 
 function buildReport(result, marker = MARKER) {
-  const fullText = formatText(result, { color: false });
+  const fullText = formatText(result, { color: false, allHint: false });
   const text = fullText.length > MAX_REPORT_LENGTH ? shortenReport(result.findings) : fullText;
   const fence = codeFence(text);
   return [
@@ -318,6 +328,9 @@ export async function runAction({ env, fetchFn, cwd }) {
     if (inputs.annotations === null) {
       throw new SlopCheckError('annotations must be true or false');
     }
+    if (inputs.scope === null) {
+      throw new SlopCheckError('scope must be diff or all');
+    }
     const workingDirectory = resolveWorkingDirectory(cwd, inputs.workingDirectory);
     const workdir = workingDirectory.dir;
     folder = workingDirectory.folder;
@@ -344,7 +357,7 @@ export async function runAction({ env, fetchFn, cwd }) {
     return { score: null, failed: true, exitCode: 2 };
   }
 
-  writeLog(formatText(result, { color: false }));
+  writeLog(formatText(result, { color: false, allHint: false }));
   if (inputs.annotations) {
     writeAnnotations(result.findings);
   }

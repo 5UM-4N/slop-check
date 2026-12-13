@@ -58,7 +58,8 @@ export function formatText(result, options) {
   const out = [`slop-check  ${describeScope(result)}  ${result.files} ${fileWord}, ${result.addedLines} ${lineWord}`, ''];
 
   if (result.addedLines === 0 && result.findings.length === 0) {
-    out.push('Nothing to check. Use --all to check every tracked file.', '');
+    // The Action has no --all flag, so it leaves the hint out (#91).
+    out.push(options.allHint === false ? 'Nothing to check.' : 'Nothing to check. Use --all to check every tracked file.', '');
     return out.join('\n');
   }
 
