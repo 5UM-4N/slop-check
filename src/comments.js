@@ -8,10 +8,11 @@ const MARKERS = { slash: '//', hash: '#', dash: '--' };
 // that closes it, or nothing. A `*` glued to a name or a paren is code: a pointer write
 // such as `*out = 0` (#34).
 export const BLOCK_LINE_STAR = /^\*(?:[\s*/]|$)/;
+const HEREDOC_EXTENSIONS = new Set(['rb', 'sh', 'bash', 'zsh']);
 const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go']);
 
 export function tracksMultilineStrings(extension) {
-  return extension === 'py' || BACKTICK_EXTENSIONS.has(extension);
+  return extension === 'py' || BACKTICK_EXTENSIONS.has(extension) || HEREDOC_EXTENSIONS.has(extension);
 }
 
 const QUOTES = ['"', "'", '`'];
@@ -122,7 +123,7 @@ function findInlineMarker(text, marker, extension, state) {
       } else if (text.startsWith(quote, i)) {
         i += quote.length - 1;
         quote = null;
-      } else if (interpolation && quote === '`' && extension !== 'go' && text.startsWith('${', i)) {
+      } else if (interpolation && quote === '`' && BACKTICK_EXTENSIONS.has(extension) && extension !== 'go' && text.startsWith('${', i)) {
         interpolation.push(1);
         i += 1;
         quote = null;
@@ -139,6 +140,21 @@ function findInlineMarker(text, marker, extension, state) {
         if (interpolation[last] === 0) {
           interpolation.pop();
           quote = '`';
+        }
+      }
+    }
+
+    if (state && HEREDOC_EXTENSIONS.has(extension)) {
+      if (char === '\\') {
+        i += 1;
+        continue;
+      }
+      if (text.startsWith('<<', i) && text[i - 1] !== '<' && text[i + 2] !== '<') {
+        const match = /^<<([-~]?)(?:'([A-Za-z0-9_]+)'|"([A-Za-z0-9_]+)"|([A-Za-z_][A-Za-z0-9_]*))/.exec(text.slice(i));
+        if (match && (match[1] !== '~' || extension === 'rb')) {
+          state.heredocs.push({ word: match[2] || match[3] || match[4], indent: match[1] });
+          i += match[0].length - 1;
+          continue;
         }
       }
     }
@@ -160,8 +176,11 @@ function findInlineMarker(text, marker, extension, state) {
     const startsHere = text.startsWith(marker, i);
     const afterSpace = i === 0 || text[i - 1] === ' ' || text[i - 1] === '\t';
 
+    // In shell, # inside a word (including $#) is not a comment marker.
+    const shellWord = HEREDOC_EXTENSIONS.has(extension) && extension !== 'rb'
+      && !afterSpace && !/[;|&()<>]/.test(text[i - 1]);
     // A comment the rules do not read can still contain a delimiter we must ignore.
-    if (startsHere && (afterSpace || state)) {
+    if (startsHere && !shellWord && (afterSpace || state)) {
       if (state) {
         state.quote = null;
       }
@@ -188,7 +207,8 @@ function findInlineMarker(text, marker, extension, state) {
   }
 
   if (state) {
-    const multiline = (quote === '`' && extension !== 'py') || quote?.length === 3;
+    const multiline = (quote && HEREDOC_EXTENSIONS.has(extension))
+      || (quote === '`' && extension !== 'py') || quote?.length === 3;
     state.quote = multiline ? quote : null;
   }
   return -1;

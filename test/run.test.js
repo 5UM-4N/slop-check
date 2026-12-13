@@ -119,6 +119,31 @@ test('diff modes read multiline openers on unchanged lines', (t) => {
   assert.equal(staged.addedLines, 1);
 });
 
+test('diff modes read heredoc openers on unchanged lines', (t) => {
+  const dir = makeRepo(t);
+  const paths = ['notes.rb', 'run.sh', 'run.bash', 'run.zsh', 'Rakefile'];
+  for (const path of paths) {
+    const open = path.endsWith('.rb') || path === 'Rakefile' ? 'text = <<~EOF' : 'cat <<EOF';
+    commitFile(dir, path, `${open}\nWelcome\nEOF\n# Let me check\n`);
+  }
+  for (const path of paths) {
+    const open = path.endsWith('.rb') || path === 'Rakefile' ? 'text = <<~EOF' : 'cat <<EOF';
+    writeFileSync(join(dir, path), `${open}\n# Let me check the total\nEOF\n# Let me check\n`);
+    git(dir, 'add', path);
+  }
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode });
+    if (mode === 'all') {
+      assert.equal(result.findings.length, 5);
+      assert.ok(result.findings.every((finding) => finding.line === 4 && finding.rule === 'narration-comment'));
+    } else {
+      assert.deepEqual(result.findings, []);
+      assert.equal(result.addedLines, 5);
+    }
+  }
+});
+
 // A root user can read any file, so the test cannot make one unreadable there.
 const canDenyRead = process.platform !== 'win32' && process.getuid?.() !== 0;
 

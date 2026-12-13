@@ -482,6 +482,79 @@ describe('comments inside multiline strings (#67)', () => {
   });
 });
 
+describe('comments inside Ruby and shell heredocs (#180)', () => {
+  function findings(path, ...texts) {
+    const numbered = lines(...texts).map(([number, text]) => ({ number, text }));
+    return checkFile({ path, lines: numbered }, DEFAULT_RULES)
+      .map((finding) => `${finding.rule}:${finding.line}`);
+  }
+
+  for (const path of ['notes.rb', 'run.sh', 'run.bash', 'run.zsh']) {
+    test(`ignores heredoc content and reads later comments in ${path}`, () => {
+      assert.deepEqual(findings(path,
+        path.endsWith('.rb') ? 'text = <<~EOS' : 'cat <<EOF',
+        '  # Let me check the total',
+        path.endsWith('.rb') ? 'EOS' : 'EOF',
+        '# Let me check the total',
+      ), ['narration-comment:4']);
+      for (const quote of ['', "'", '"']) {
+        assert.deepEqual(findings(path,
+          `cat <<${quote}END${quote} # Let me check`,
+          '# Let me check', 'END', '# Let me check',
+        ), ['narration-comment:1', 'narration-comment:4']);
+      }
+    });
+
+    test(`does not open heredocs inside strings or comments in ${path}`, () => {
+      assert.deepEqual(findings(path,
+        'items << item',
+        'echo "<<EOF"',
+        "echo '<<EOF'",
+        '# <<EOF',
+        '# Let me check',
+      ), ['narration-comment:5']);
+      assert.deepEqual(findings(path,
+        'echo "opening', '<<EOF', 'closing"', '# Let me check',
+      ), ['narration-comment:4']);
+    });
+  }
+
+  test('respects Ruby indentation and queues multiple heredocs', () => {
+    assert.deepEqual(findings('notes.rb',
+      'text = [<<-ONE, <<~TWO]', '# Let me check', '  ONE',
+      '# Let me check', '\tTWO', '# Let me check',
+    ), ['narration-comment:6']);
+    assert.deepEqual(findings('notes.rb',
+      'text = <<END', ' END', '# Let me check', 'END', '# Let me check',
+    ), ['narration-comment:5']);
+  });
+
+  test('shell <<- accepts tabs but not spaces before the terminator', () => {
+    assert.deepEqual(findings('run.sh',
+      'cat <<-EOF', ' EOF', '# Let me check', '\tEOF', '# Let me check',
+    ), ['narration-comment:5']);
+    assert.deepEqual(findings('run.sh',
+      'cat <<EOF', '\tEOF', '# Let me check', 'EOF', '# Let me check',
+    ), ['narration-comment:5']);
+  });
+
+  test('shift operators, here strings and escaped delimiters do not open heredocs', () => {
+    assert.deepEqual(findings('run.sh',
+      'echo $((x << 2))', 'cat <<<EOF', 'echo \\<<EOF', '# Let me check',
+    ), ['narration-comment:4']);
+  });
+
+  test('shell hash characters inside words do not hide later comments or heredocs', () => {
+    assert.deepEqual(findings('run.sh',
+      'echo $# # Let me check', 'echo name#part <<EOF', '# Let me check', 'EOF', '# Let me check',
+    ), ['narration-comment:1', 'narration-comment:5']);
+  });
+
+  test('gaps reset heredoc state without source context', () => {
+    assert.deepEqual(ruleIds('run.sh', [[1, 'cat <<EOF'], [3, '# Let me check']]), ['narration-comment']);
+  });
+});
+
 describe('Python docstrings (#38)', () => {
   function findings(path, numberedLines) {
     const lines = numberedLines.map(([number, text]) => ({ number, text }));

@@ -125,12 +125,27 @@ function readComments(lines, style, extension = '') {
     if (!contiguous) {
       inBlock = false;
       inPod = false;
-      stringState = tracksStrings ? { quote: null, interpolation: [], inBlock: false } : null;
+      stringState = tracksStrings ? { quote: null, interpolation: [], inBlock: false, heredocs: [] } : null;
     }
     const above = result[result.length - 1];
     const afterCode = contiguous && above.comment === null && !above.isDoc;
     previousNumber = line.number;
     const trimmed = line.text.trim();
+
+    if (stringState?.heredocs.length) {
+      const { word, indent } = stringState.heredocs[0];
+      let terminator = line.text;
+      if (indent && extension === 'rb') {
+        terminator = terminator.replace(/^[ \t]*/, '');
+      } else if (indent === '-') {
+        terminator = terminator.replace(/^\t*/, '');
+      }
+      if (terminator === word) {
+        stringState.heredocs.shift();
+      }
+      result.push({ comment: null, isCommentLine: false, isDoc: false });
+      continue;
+    }
 
     const inString = Boolean(stringState?.quote);
     const docstringLine = docstring && docstring(line, contiguous, trimmed, inString);
