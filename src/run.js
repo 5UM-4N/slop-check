@@ -3,10 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
+import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
-import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommits, getDiffText, requireCommits } from './git.js';
+import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommits, getDiffText, readSourceLines, requireCommits } from './git.js';
 import { getExtension, getLanguage } from './languages.js';
 import { scoreFindings } from './score.js';
 
@@ -82,7 +83,10 @@ export function runCheck(options) {
 
   const findings = [];
   for (const file of files) {
-    findings.push(...checkFile(file, enabled));
+    const sourceLines = options.mode !== 'all' && tracksMultilineStrings(getExtension(file.path))
+      ? readSourceLines(root, file.path, options.mode === 'staged')
+      : null;
+    findings.push(...checkFile({ ...file, sourceLines }, enabled));
   }
   for (const commit of commits) {
     findings.push(...checkCommit(commit, enabled));

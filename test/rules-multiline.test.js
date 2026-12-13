@@ -408,6 +408,80 @@ describe('Perl POD and __END__/__DATA__ documentation', () => {
   });
 });
 
+describe('comments inside multiline strings (#67)', () => {
+  for (const [path, opener] of [
+    ['prompt.js', 'const prompt = `'],
+    ['prompt.ts', 'const prompt: string = `'],
+    ['query.go', 'var query = `'],
+  ]) {
+    test(`ignores string content in ${path} but reads the comment after the closing backtick`, () => {
+      const body = [opener, "// I'll write the answer here", '/* TODO: implement'];
+      assert.deepEqual(ruleIds(path, lines(...body, '`')), []);
+      assert.deepEqual(ruleIds(path, lines(...body, '` // Let me know the total')), ['narration-comment']);
+    });
+  }
+
+  for (const quote of ['"""', "'''"]) {
+    test(`ignores Python string content between ${quote} delimiters`, () => {
+      const body = [
+        `PROMPT = ${quote}`,
+        '# I have a list of users',
+        `Include a \\${quote} delimiter`,
+        '# Let me know the total',
+      ];
+      assert.deepEqual(ruleIds('prompt.py', lines(...body, quote)), []);
+      assert.deepEqual(ruleIds('prompt.py', lines(...body, `${quote} # Let me check`)), ['narration-comment']);
+    });
+  }
+
+  test('an escaped backtick does not close a JavaScript template', () => {
+    assert.deepEqual(ruleIds('prompt.js', lines(
+      'const prompt = `',
+      'Include a \\` character',
+      '// Let me check',
+      '`;',
+    )), []);
+  });
+
+  test('reads real comments inside template interpolations, not comments in nested templates', () => {
+    assert.deepEqual(ruleIds('prompt.ts', lines(
+      'const prompt = `Outer ${wrap({ value: `Inner',
+      '// TODO: implement',
+      '` })',
+      '// Let me check the interpolation',
+      ')}',
+      '// TODO: implement',
+      '`;',
+    )), ['narration-comment']);
+  });
+
+  test('a backslash before a Go raw string delimiter does not escape it', () => {
+    assert.deepEqual(ruleIds('query.go', lines(
+      'var query = `SELECT 1',
+      '\\` // Let me check',
+    )), ['narration-comment']);
+  });
+
+  test('delimiters in comments, ordinary strings and regexes do not open multiline strings', () => {
+    assert.deepEqual(ruleIds('prompt.js', lines(
+      '/*',
+      ' * A backtick: `',
+      ' */',
+      'const tick = "`";',
+      'const pattern = /[`]/;',
+      'const x = 1; /* ` */ // `',
+      'const y = 2; /*',
+      'A backtick: `',
+      '*/',
+      '// Let me check',
+    )), ['narration-comment']);
+    assert.deepEqual(ruleIds('prompt.py', lines(
+      'quote = \'"""\' # """',
+      '# Let me check',
+    )), ['narration-comment']);
+  });
+});
+
 describe('Python docstrings (#38)', () => {
   function findings(path, numberedLines) {
     const lines = numberedLines.map(([number, text]) => ({ number, text }));

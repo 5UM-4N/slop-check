@@ -156,6 +156,33 @@ function isBinary(buffer) {
   return buffer.subarray(0, 8000).includes(0);
 }
 
+export function readSourceLines(cwd, path, staged = false) {
+  try {
+    let text;
+    if (staged) {
+      text = git(['show', `:0:${path}`], cwd);
+      if (Buffer.byteLength(text) > MAX_FILE_BYTES || text.slice(0, 8000).includes('\0')) {
+        return null;
+      }
+    } else {
+      const fullPath = join(cwd, path);
+      const stats = lstatSync(fullPath);
+      if (!stats.isFile() || stats.size > MAX_FILE_BYTES) {
+        return null;
+      }
+      const buffer = readFileSync(fullPath);
+      if (isBinary(buffer)) {
+        return null;
+      }
+      text = buffer.toString('utf8');
+    }
+    return text.split('\n').map((text, index) => ({ number: index + 1, text: text.replace(/\r$/, '') }));
+  } catch {
+    // A file may no longer be present by the time it is read.
+    return null;
+  }
+}
+
 // Reads tracked files from disk as if every line were added. `keep` filters paths first.
 export function getAllFiles(cwd, keep) {
   const paths = git(['ls-files', '-z'], cwd).split('\0').filter(Boolean);
@@ -164,23 +191,10 @@ export function getAllFiles(cwd, keep) {
     if (!keep(path)) {
       continue;
     }
-    const fullPath = join(cwd, path);
-    let stats;
-    try {
-      stats = lstatSync(fullPath);
-    } catch {
-      // Tracked but deleted in the working tree: nothing to read.
-      continue;
+    const lines = readSourceLines(cwd, path);
+    if (lines) {
+      files.push({ path, lines });
     }
-    if (!stats.isFile() || stats.size > MAX_FILE_BYTES) {
-      continue;
-    }
-    const buffer = readFileSync(fullPath);
-    if (isBinary(buffer)) {
-      continue;
-    }
-    const lines = buffer.toString('utf8').split('\n').map((text, index) => ({ number: index + 1, text: text.replace(/\r$/, '') }));
-    files.push({ path, lines });
   }
   return files;
 }
