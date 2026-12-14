@@ -7,6 +7,9 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `focused-test` flags focused calls such as `it.only()` and `fdescribe()` in
+  JavaScript and TypeScript test files ([#185](https://github.com/tisankanj/slop-check/issues/185)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 

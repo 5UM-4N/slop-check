@@ -88,6 +88,24 @@ dropped on purpose (`_`, `_error`, `ignored`, as in `catch (ignored) {}`,
 `rescue` with a specific error class (such as `rescue LoadError`) or a comment
 explaining why the error is ignored. These are usually deliberate choices.
 
+## focused-test
+
+High. On by default.
+
+Catches `describe.only()`, `it.only()`, `test.only()`, `context.only()`,
+`suite.only()`, `test.describe.only()`, `fit()` and `fdescribe()` in JavaScript
+and TypeScript test files. Skipped and to-do tests aren't flagged.
+
+Why: focusing a test or suite can make CI pass without running the other tests.
+
+```js
+// Bad
+it.only('empties the cart', checkEmptyCart);
+
+// Good
+it('empties the cart', checkEmptyCart);
+```
+
 ## placeholder-code
 
 High. On by default.

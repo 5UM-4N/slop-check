@@ -123,11 +123,12 @@ function isShift(text, index, extension) {
   return before.lastIndexOf('((') > before.lastIndexOf('))');
 }
 
-function findInlineMarker(text, marker, extension, state) {
+function findInlineMarker(text, marker, extension, state, code) {
   let quote = state?.quote ?? null;
   // Each open ${...} expression has its own brace depth; a nested template
   // can start another expression before the outer one ends.
   const interpolation = state?.interpolation;
+  let continuedQuote = false;
 
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
@@ -136,6 +137,7 @@ function findInlineMarker(text, marker, extension, state) {
       // A backslash is plain text in a Go raw string and in shell single quotes.
       const literal = (extension === 'go' && quote === '`') || (quote === "'" && SHELL_EXTENSIONS.has(extension));
       if (char === '\\' && !literal) {
+        continuedQuote = i === text.length - 1;
         i += 1;
       } else if (text.startsWith(quote, i)) {
         i += quote.length - 1;
@@ -177,6 +179,7 @@ function findInlineMarker(text, marker, extension, state) {
     }
 
     if (QUOTES.includes(char)) {
+      code?.push('""');
       if (char === "'" && extension === 'rs' && isRustLifetime(text, i)) {
         continue;
       }
@@ -205,6 +208,7 @@ function findInlineMarker(text, marker, extension, state) {
     }
 
     if (state && marker === '//' && text.startsWith('/*', i)) {
+      code?.push(' ');
       const end = text.indexOf('*/', i + 2);
       if (end === -1) {
         state.inBlock = true;
@@ -218,9 +222,12 @@ function findInlineMarker(text, marker, extension, state) {
       const regexEnd = skipRegexLiteral(text, i);
 
       if (regexEnd !== -1) {
+        code?.push('""');
         i = regexEnd;
+        continue;
       }
     }
+    code?.push(char);
   }
 
   if (state) {
@@ -228,7 +235,7 @@ function findInlineMarker(text, marker, extension, state) {
     // hide every comment below it. Shell strings have no such literal, so they carry.
     const multiline = (quote && SHELL_EXTENSIONS.has(extension))
       || (quote === '`' && BACKTICK_EXTENSIONS.has(extension)) || quote?.length === 3;
-    state.quote = multiline ? quote : null;
+    state.quote = multiline || (code && continuedQuote) ? quote : null;
   }
   return -1;
 }
@@ -255,4 +262,25 @@ export function getComment(text, style, extension = '', state = null) {
     return null;
   }
   return trimmed.slice(index + marker.length).replace(/^[/#-]+/, '').trim();
+}
+
+// Unlike comment text, code can resume on the same line after a block comment.
+export function readJavaScriptCode(lines, extension) {
+  let state;
+  return lines.map(({ number, text }, index) => {
+    if (number !== lines[index - 1]?.number + 1) {
+      state = { quote: null, interpolation: [], inBlock: false };
+    }
+    if (state.inBlock) {
+      const end = text.indexOf('*/');
+      if (end === -1) {
+        return '';
+      }
+      text = text.slice(end + 2);
+      state.inBlock = false;
+    }
+    const code = state.quote ? ['""'] : [];
+    findInlineMarker(text, '//', extension, state, code);
+    return code.join('');
+  });
 }

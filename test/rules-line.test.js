@@ -53,6 +53,49 @@ describe('placeholder-code', () => {
   });
 });
 
+describe('focused-test', () => {
+  test('flags each focused call once and only in JavaScript and TypeScript tests', () => {
+    for (const callee of ['describe.only', 'it.only', 'test.only', 'context.only', 'suite.only',
+      'test.describe.only', 'fit', 'fdescribe']) {
+      const line = `${callee}('cart', checkCart);`;
+      for (const path of ['test/cart.js', 'cart.spec.ts']) {
+        assert.deepEqual(ruleIds(path, [line], DEFAULT_RULES), ['focused-test']);
+      }
+      assertClean('focused-test', 'src/cart.js', line);
+      assertClean('focused-test', 'test/cart.py', line);
+    }
+    assertFlags('focused-test', 'cart.test.ts', "test . describe . only ('cart', checkCart);");
+    assertFlags('focused-test', 'cart.test.ts', "/* cart */ it.only('cart', checkCart);");
+    assert.deepEqual(ruleIds('cart.test.js', ['/*', "*/ fit('cart', checkCart);"]), ['focused-test']);
+  });
+
+  test('ignores text in JavaScript strings continued onto the next line', () => {
+    const lines = ['const message = "see \\', 'it.only() in Mocha";'];
+    assert.deepEqual(ruleIds('cart.test.js', lines), []);
+  });
+
+  test('ignores skipped tests, other methods, strings and comments', () => {
+    for (const line of [
+      "xit('cart', checkCart);",
+      "it.skip('cart', checkCart);",
+      "it.todo('cart');",
+      'fit() {',
+      'class Model { fit(x = initial()) { return x; } }',
+      'model.fit(x);',
+      'model . fit(x);',
+      'model?.fit(x);',
+      'model.test.describe.only(x);',
+      'const message = "use it.only() like Mocha";',
+      'const pattern = /test.only(x)/;',
+      '// describe.only(x);',
+      'cart();/* fit(x); */ release();',
+      'cart();// fdescribe(x);',
+    ]) {
+      assertClean('focused-test', 'cart.test.js', line);
+    }
+  });
+});
+
 describe('debug-leftover', () => {
   test('recognizes Ruby debug calls in task, dependency and Rack files', () => {
     for (const path of ['tasks/build.rake', 'pkg/Rakefile', 'Gemfile', 'pkg.gemspec', 'config.ru']) {
