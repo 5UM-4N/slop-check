@@ -64,6 +64,13 @@ const DEBUG_PRINT_BY_EXTENSION = Object.fromEntries(
 
 const TYPESCRIPT_ESCAPES = [/\bas any\b/, /:\s*any\b(?![\w$])/];
 
+const LINT_ESCAPE_EXTENSIONS = [...JAVASCRIPT_EXTENSIONS, 'py', 'go', 'java', 'kt', 'kts', 'cs'];
+const ESLINT_BARE_DISABLE = /^eslint-disable(?:-(?:next-)?line)?(?:\s+--.*)?$/;
+const PYTHON_BARE_LINT_DISABLE = /^(?:noqa(?:\s*:)?\s*$|pylint:\s*disable\s*=\s*all(?:\s|$|,))/i;
+const GO_BARE_NOLINT = /^nolint(?::all)?(?:\s*\/\/.*)?$/;
+const JVM_SUPPRESS_ALL = /@SuppressWarnings\s*\(\s*(?:value\s*=\s*)?\{?\s*"all"\s*\}?\s*\)/i;
+const CSHARP_BARE_PRAGMA = /^\s*#pragma\s+warning\s+disable\s*$/;
+
 const HISTORY_CHANGE = /^(?:updated|changed|modified|refactored|replaced)\s+(?:to|from)\b/i;
 // A past participle also describes the state of a value ("Converted to UTC before we compare"),
 // so these three count as an edit only when they name what the edit is for.
@@ -497,6 +504,27 @@ function isRestatingComment(ctx) {
   return matched / words.length >= 0.75;
 }
 
+function isLintEscape(ctx) {
+  const ext = ctx.file.extension;
+  if (JAVASCRIPT_EXTENSIONS.includes(ext)) {
+    return ctx.comment !== null && ESLINT_BARE_DISABLE.test(ctx.comment);
+  }
+  if (ext === 'py') {
+    return ctx.comment !== null && PYTHON_BARE_LINT_DISABLE.test(ctx.comment);
+  }
+  if (ext === 'go') {
+    return ctx.comment !== null && GO_BARE_NOLINT.test(ctx.comment);
+  }
+  if (ctx.isCommentLine) {
+    return false;
+  }
+  const code = codeBeforeComment(ctx.text, '//').replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
+  if (ext === 'cs') {
+    return CSHARP_BARE_PRAGMA.test(code);
+  }
+  return JVM_SUPPRESS_ALL.test(code);
+}
+
 export const RULES = [
   {
     id: 'empty-catch',
@@ -575,6 +603,15 @@ export const RULES = [
       }
       return !ctx.isCommentLine && matchesAny(withoutStrings(ctx.text), TYPESCRIPT_ESCAPES);
     },
+  },
+  {
+    id: 'lint-escape',
+    weight: LOW,
+    defaultOn: true,
+    scope: 'line',
+    message: 'Linter silenced without naming a rule. Name the rule or fix the warning.',
+    appliesTo: (file) => !file.isTest && LINT_ESCAPE_EXTENSIONS.includes(file.extension),
+    check: isLintEscape,
   },
   {
     id: 'change-history-comment',

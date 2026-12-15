@@ -7,6 +7,12 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `lint-escape` rule (low weight, on by default, skips tests) flags bare lint suppressions
+  that name no rule: `eslint-disable` / `eslint-disable-next-line` / `eslint-disable-line`
+  in JavaScript and TypeScript, `# noqa` and `# pylint: disable=all` in Python, `//nolint`
+  in Go, `@SuppressWarnings("all")` in Java and Kotlin, and `#pragma warning disable` in C#
+  ([#189](https://github.com/tisankanj/slop-check/issues/189)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 
