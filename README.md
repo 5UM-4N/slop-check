@@ -301,6 +301,7 @@ repos:
 slop-check [base]          check the current branch against base
   --staged                 check staged changes only
   --all                    check every tracked file
+  --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
   --max-score <n>          exit 1 if the score is above n

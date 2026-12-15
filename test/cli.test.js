@@ -9,11 +9,12 @@ import { commitFile, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js
 
 const BIN = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
 
-function run(cwd, args, env = {}) {
+function run(cwd, args, env = {}, input = undefined) {
   const result = spawnSync(process.execPath, [BIN, ...args], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, NO_COLOR: '', ...env },
+    input,
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -26,7 +27,7 @@ test('--version prints the package version', () => {
 test('--help lists every flag', () => {
   const { stdout, code } = run(tmpdir(), ['--help']);
   assert.equal(code, 0);
-  for (const flag of ['--staged', '--all', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--no-color', '--help', '--version']) {
+  for (const flag of ['--staged', '--all', '--stdin', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--no-color', '--help', '--version']) {
     assert.ok(stdout.includes(flag), flag);
   }
 });
@@ -240,4 +241,63 @@ test('warns on stderr and in text scope when no base branch is found', (t) => {
   assert.equal(withBase.stderr, '');
   assert.match(withBase.stdout, /changes since trunk/);
   assert.match(withBase.stdout, /placeholder-code/);
+});
+
+test('--stdin checks a piped diff and matches branch mode findings and score (#193)', (t) => {
+  const dir = makeDirtyBranch(t);
+  const diff = spawnSync('git', ['diff', 'main'], { cwd: dir, encoding: 'utf8' }).stdout;
+
+  const branchJson = JSON.parse(run(dir, ['main', '--json']).stdout);
+  const stdinRun = run(dir, ['--stdin', '--json'], {}, diff);
+  assert.equal(stdinRun.code, 0);
+  const stdinJson = JSON.parse(stdinRun.stdout);
+  assert.equal(stdinJson.mode, 'stdin');
+  assert.equal(stdinJson.base, null);
+  assert.equal(stdinJson.score, branchJson.score);
+  assert.equal(stdinJson.files, branchJson.files);
+  assert.equal(stdinJson.addedLines, branchJson.addedLines);
+  assert.deepEqual(stdinJson.findings, branchJson.findings);
+
+  const textRun = run(dir, ['--stdin'], {}, diff);
+  assert.equal(textRun.code, 0);
+  assert.match(textRun.stdout, /diff from stdin/);
+  assert.match(textRun.stdout, /empty-catch/);
+});
+
+test('--stdin works outside a git repo, reads local config and handles empty input (#193)', (t) => {
+  const dir = makeTempDir(t, 'slop-check-stdin-');
+  const diff = [
+    'diff --git a/app.js b/app.js',
+    '--- /dev/null',
+    '+++ b/app.js',
+    '@@ -0,0 +1,2 @@',
+    '+try { run(); } catch (e) {}',
+    '+debugger;',
+    '',
+  ].join('\n');
+
+  const empty = run(dir, ['--stdin'], {}, '');
+  assert.equal(empty.code, 0);
+  assert.match(empty.stdout, /diff from stdin/);
+  assert.match(empty.stdout, /Nothing to check\.\n$/);
+  assert.doesNotMatch(empty.stdout, /Use --all/);
+
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{ "maxScore": 10 }');
+  const over = run(dir, ['--stdin'], {}, diff);
+  assert.equal(over.code, 1);
+  assert.match(over.stdout, /empty-catch/);
+  assert.match(over.stdout, /debug-leftover/);
+
+  const ignored = run(dir, ['--stdin', '--ignore', 'app.js'], {}, diff);
+  assert.equal(ignored.code, 0);
+  assert.match(ignored.stdout, /Nothing to check\./);
+});
+
+test('--stdin with a base, --staged or --all exits 2 (#193)', (t) => {
+  const dir = makeTempDir(t, 'slop-check-stdin-err-');
+  for (const args of [['--stdin', 'main'], ['--stdin', '--staged'], ['--stdin', '--all']]) {
+    const { code, stderr } = run(dir, args, {}, '');
+    assert.equal(code, 2, args.join(' '));
+    assert.match(stderr, /^slop-check: --stdin cannot be used with /);
+  }
 });

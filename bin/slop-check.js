@@ -18,6 +18,7 @@ Checks the lines your branch added for leftovers of unreviewed AI output.
 Options:
   --staged                 check staged changes only
   --all                    check every tracked file
+  --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
   --max-score <n>          exit 1 if the score is above n
@@ -31,6 +32,7 @@ Options:
 const OPTIONS = {
   staged: { type: 'boolean' },
   all: { type: 'boolean' },
+  stdin: { type: 'boolean' },
   json: { type: 'boolean' },
   badge: { type: 'boolean' },
   'max-score': { type: 'string' },
@@ -106,6 +108,12 @@ function main() {
     process.stdout.write(listRules());
     return 0;
   }
+  if (flags.stdin && (flags.staged || flags.all)) {
+    throw new SlopCheckError('--stdin cannot be used with --staged or --all');
+  }
+  if (flags.stdin && parsed.positionals.length > 0) {
+    throw new SlopCheckError('--stdin cannot be used with a base');
+  }
   if (flags.staged && flags.all) {
     throw new SlopCheckError('use --staged or --all, not both');
   }
@@ -117,7 +125,8 @@ function main() {
   }
 
   const flagMaxScore = parseMaxScore(flags['max-score']);
-  const config = loadConfig(findRepoRoot(process.cwd()));
+  const configDir = flags.stdin ? process.cwd() : findRepoRoot(process.cwd());
+  const config = loadConfig(configDir);
   for (const warning of config.warnings) {
     process.stderr.write(`slop-check: warning: ${warning}\n`);
   }
@@ -132,12 +141,15 @@ function main() {
   }
 
   let mode = 'branch';
-  if (flags.staged) {
+  if (flags.stdin) {
+    mode = 'stdin';
+  } else if (flags.staged) {
     mode = 'staged';
   } else if (flags.all) {
     mode = 'all';
   }
-  const result = runCheck({ cwd: process.cwd(), mode, ref: parsed.positionals[0], config });
+  const diffText = flags.stdin ? readFileSync(0, 'utf8') : undefined;
+  const result = runCheck({ cwd: process.cwd(), mode, ref: parsed.positionals[0], config, diffText });
   if (result.baseMissing) {
     process.stderr.write(
       'slop-check: no base branch found, checking uncommitted changes only. Pass a base, for example: slop-check trunk\n',
