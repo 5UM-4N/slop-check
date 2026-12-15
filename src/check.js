@@ -1,6 +1,6 @@
 // Runs the enabled rules over one file's added lines.
 
-import { BLOCK_LINE_STAR, getComment, tracksMultilineStrings } from './comments.js';
+import { BLOCK_LINE_STAR, getBlockCommentSyntax, getComment, readHashBlockLine, tracksMultilineStrings } from './comments.js';
 import { getLanguage, getRuleExtension, isExampleFile, isTestFile } from './languages.js';
 import { RULES } from './rules.js';
 
@@ -113,6 +113,7 @@ function readComments(lines, style, extension = '') {
   const result = [];
   const isPerl = PERL_EXTENSIONS.has(extension);
   const docstring = extension === 'py' ? pythonDocstrings() : null;
+  const block = style === 'hash' ? getBlockCommentSyntax(extension) : null;
   const tracksStrings = tracksMultilineStrings(extension);
   let stringState = null;
   let inBlock = false;
@@ -125,7 +126,7 @@ function readComments(lines, style, extension = '') {
     if (!contiguous) {
       inBlock = false;
       inPod = false;
-      stringState = tracksStrings ? { quote: null, interpolation: [], inBlock: false, heredocs: [] } : null;
+      stringState = tracksStrings ? { quote: null, interpolation: [], inBlock: false, heredocs: [], blockDepth: 0 } : null;
     }
     const above = result[result.length - 1];
     const afterCode = contiguous && above.comment === null && !above.isDoc;
@@ -176,6 +177,11 @@ function readComments(lines, style, extension = '') {
         result.push({ comment: null, isCommentLine: false, isDoc: true });
         continue;
       }
+    }
+
+    if (block) {
+      result.push(readHashBlockLine(line.text, extension, stringState));
+      continue;
     }
 
     if (inBlock) {
@@ -330,9 +336,13 @@ export function checkFile(file, enabled) {
       activeInfo = testInfo;
       activeRules = testRules;
     }
-    const ctx = { text: line.text, ...comments[i], previousIsComment, next, lookahead: readLookahead(file.lines, comments, i), file: activeInfo };
+    const baseCtx = { text: line.text, ...comments[i], previousIsComment, next, lookahead: readLookahead(file.lines, comments, i), file: activeInfo };
+    const lineComments = comments[i].comments;
+    const contexts = lineComments && lineComments.length > 1
+      ? lineComments.map((comment) => ({ ...baseCtx, comment }))
+      : [baseCtx];
     for (const rule of activeRules) {
-      if (rule.check(ctx)) {
+      if (contexts.some((ctx) => rule.check(ctx))) {
         findings.push({ rule: rule.id, weight: rule.weight, message: rule.message, file: file.path, line: line.number });
       }
     }

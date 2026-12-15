@@ -202,8 +202,8 @@ slop-check checks these languages and file types:
 
 | Comment style | Languages |
 | --- | --- |
-| `//` | JavaScript, TypeScript, Java, Kotlin, Scala, Go, Rust, Swift, Dart, C, C++, C#, PHP, Groovy |
-| `#` | Python, Ruby, Shell (sh, bash, zsh), YAML, TOML, Terraform, R, Perl, Elixir, Dockerfile |
+| `//` | JavaScript, TypeScript, Java, Kotlin, Scala, Go, Rust, Swift, Dart, C, C++, C#, PHP, Groovy, Zig, Solidity |
+| `#` | Python, Ruby, Shell (sh, bash, zsh), PowerShell, YAML, TOML, Terraform, R, Perl, Elixir, Julia, Dockerfile |
 | `--` | SQL, Lua, Haskell |
 | Text | Markdown, MDX and plain text, checked for buzzwords only |
 
@@ -340,7 +340,7 @@ assistant. Run it after an AI session, in a git hook, or on every pull request.
 ### Which languages does slop-check support?
 
 JavaScript, TypeScript, Python, Go, Java, Kotlin, Ruby, Rust, C#, PHP, Swift and
-16 more languages and file types, plus Markdown. The full list is in
+20 more languages and file types, plus Markdown. The full list is in
 [Supported languages](#supported-languages).
 
 ### How is slop-check different from ESLint?

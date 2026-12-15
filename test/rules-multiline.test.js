@@ -845,3 +845,109 @@ describe('Rust #[cfg(test)] items (#148)', () => {
     assert.ok(js.some((finding) => finding.rule === 'debug-leftover'));
   });
 });
+
+describe('Zig, Solidity, PowerShell and Julia comments (#195)', () => {
+  test('flags placeholder-code in Zig and Solidity files', () => {
+    assert.deepEqual(
+      ruleIds('main.zig', lines('// ... existing code ...', '/// ... existing code ...', '//! ... existing code ...')),
+      ['placeholder-code', 'placeholder-code', 'placeholder-code'],
+    );
+    assert.deepEqual(
+      ruleIds('Cart.sol', lines('/// ... existing code ...', '/* ... existing code ... */')),
+      ['placeholder-code', 'placeholder-code'],
+    );
+  });
+
+  test('reads PowerShell <# ... #> blocks and code after them', () => {
+    const psFindings = checkFile({
+      path: 'Cart.ps1',
+      lines: lines(
+        '<#',
+        '... existing code ...',
+        '$apiKey = "YOUR_API_KEY"',
+        '<# nested lookalike',
+        '$ignored = "YOUR_API_KEY" #>',
+        '$realKey = "YOUR_API_KEY"',
+      ).map(([number, text]) => ({ number, text })),
+    }, DEFAULT_RULES);
+    assert.deepEqual(psFindings.map((f) => [f.rule, f.line]), [['placeholder-code', 2], ['placeholder-value', 6]]);
+
+    const afterClose = checkFile({
+      path: 'module.psm1',
+      lines: lines(
+        '<#',
+        '$apiKey = "YOUR_API_KEY" #> $x = 1',
+        '<#',
+        '$apiKey = "YOUR_API_KEY" #>$realKey = "YOUR_API_KEY"',
+      ).map(([number, text]) => ({ number, text })),
+    }, DEFAULT_RULES);
+    assert.deepEqual(afterClose.map((f) => [f.rule, f.line]), [['placeholder-value', 4]]);
+  });
+
+  test('reads nested Julia #= ... =# blocks and code after them', () => {
+    const jlFindings = checkFile({
+      path: 'cart.jl',
+      lines: lines(
+        '#=',
+        '#= nested note =#',
+        '... existing code ...',
+        '#=',
+        'inner = "YOUR_API_KEY"',
+        '=#',
+        'outer_after_inner = "YOUR_API_KEY"',
+        'api_key = "YOUR_API_KEY" =#',
+        'real_key = "YOUR_API_KEY"',
+      ).map(([number, text]) => ({ number, text })),
+    }, DEFAULT_RULES);
+    assert.deepEqual(jlFindings.map((f) => [f.rule, f.line]), [['placeholder-code', 3], ['placeholder-value', 9]]);
+
+    const afterClose = checkFile({
+      path: 'cart.jl',
+      lines: lines(
+        '#=',
+        'api_key = "YOUR_API_KEY" =# x = 1',
+        '#=',
+        'api_key = "YOUR_API_KEY" =#real_key = "YOUR_API_KEY"',
+        '#=',
+        '=# # ... existing code ...',
+        '#=',
+        '... existing code ... =# x = 1',
+        '#=',
+        'note =# # ... existing code ...',
+        '#=',
+        'note =# # YOUR_API_KEY',
+      ).map(([number, text]) => ({ number, text })),
+    }, DEFAULT_RULES);
+    assert.deepEqual(
+      afterClose.map((f) => [f.rule, f.line]),
+      [['placeholder-value', 4], ['placeholder-code', 6], ['placeholder-code', 8], ['placeholder-code', 10]],
+    );
+  });
+
+  test('reads inline blocks with trailing comments, strings and diff context', () => {
+    assert.deepEqual(ruleIds('cart.jl', lines('x = 1 #= note =# # ... existing code ...')), ['placeholder-code']);
+    assert.deepEqual(ruleIds('cart.jl', lines('x = 1 #= ... existing code ... =# # note')), ['placeholder-code']);
+    assert.deepEqual(ruleIds('Cart.ps1', lines('$x = 1 <# note #> # ... existing code ...')), ['placeholder-code']);
+    assert.deepEqual(ruleIds('Cart.ps1', lines('<# note #> <# ... existing code ... #>')), ['placeholder-code']);
+    assert.deepEqual(ruleIds('cart.jl', lines('#= api_key = "YOUR_API_KEY" =# x = 1')), []);
+    assert.deepEqual(ruleIds('Cart.ps1', lines('<# $apiKey = "YOUR_API_KEY" #> $x = 1')), []);
+    assert.deepEqual(ruleIds('cart.jl', lines('#= note =# # YOUR_API_KEY')), []);
+    assert.deepEqual(ruleIds('cart.jl', lines('#= note =# real_key = "YOUR_API_KEY"')), ['placeholder-value']);
+    assert.deepEqual(ruleIds('cart.jl', lines('s = """', '#= ... existing code ... =#', '""" # ... existing code ...')), ['placeholder-code']);
+
+    const diffFindings = checkFile({
+      path: 'cart.jl',
+      sourceLines: [
+        { number: 1, text: '#=' },
+        { number: 2, text: '... existing code ...' },
+        { number: 3, text: '=# ' },
+        { number: 4, text: 'real_key = "YOUR_API_KEY"' },
+      ],
+      lines: [
+        { number: 2, text: '... existing code ...' },
+        { number: 4, text: 'real_key = "YOUR_API_KEY"' },
+      ],
+    }, DEFAULT_RULES);
+    assert.deepEqual(diffFindings.map((f) => [f.rule, f.line]), [['placeholder-code', 2], ['placeholder-value', 4]]);
+  });
+});

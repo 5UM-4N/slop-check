@@ -4,11 +4,11 @@ const STYLE_BY_EXTENSION = {
   slash: [
     'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'java', 'kt', 'kts', 'scala',
     'go', 'rs', 'swift', 'dart', 'c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'cs',
-    'php', 'groovy', 'gradle',
+    'php', 'groovy', 'gradle', 'zig', 'sol',
   ],
   hash: [
-    'py', 'rb', 'sh', 'bash', 'zsh', 'yml', 'yaml', 'toml', 'tf', 'tfvars', 'r',
-    'pl', 'pm', 'ex', 'exs', 'dockerfile',
+    'py', 'rb', 'sh', 'bash', 'zsh', 'ps1', 'psm1', 'yml', 'yaml', 'toml', 'tf', 'tfvars', 'r',
+    'pl', 'pm', 'ex', 'exs', 'jl', 'dockerfile',
   ],
   dash: ['sql', 'lua', 'hs'],
   text: ['md', 'mdx', 'txt'],

@@ -9,6 +9,9 @@ const MARKERS = { slash: '//', hash: '#', dash: '--' };
 // such as `*out = 0` (#34).
 export const BLOCK_LINE_STAR = /^\*(?:[\s*/]|$)/;
 const SHELL_EXTENSIONS = new Set(['sh', 'bash', 'zsh']);
+const POWERSHELL_EXTENSIONS = new Set(['ps1', 'psm1']);
+const POWERSHELL_BLOCK = { open: '<#', close: '#>', nest: false };
+const JULIA_BLOCK = { open: '#=', close: '=#', nest: true };
 const HEREDOC_EXTENSIONS = new Set(['rb', ...SHELL_EXTENSIONS]);
 // Ruby heredocs take no space after `<<`, since `a << b` is a shift. Shell allows one,
 // and a backslash before the word, as in `cat << EOF` and `cat <<\EOF`.
@@ -16,8 +19,37 @@ const RUBY_HEREDOC = /^<<([-~]?)(?:'(\w+)'|"(\w+)"|([A-Za-z_]\w*))/;
 const SHELL_HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\?([A-Za-z_]\w*))/;
 const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go']);
 
+export function getBlockCommentSyntax(extension) {
+  if (POWERSHELL_EXTENSIONS.has(extension)) {
+    return POWERSHELL_BLOCK;
+  }
+  if (extension === 'jl') {
+    return JULIA_BLOCK;
+  }
+  return null;
+}
+
+// Tracks block nesting where supported so inner close markers do not end an outer comment early.
+function scanBlockComment(text, start, block, initialDepth = 1) {
+  let depth = initialDepth;
+  for (let i = start; i < text.length; i += 1) {
+    if (block.nest && text.startsWith(block.open, i)) {
+      depth += 1;
+      i += block.open.length - 1;
+    } else if (text.startsWith(block.close, i)) {
+      depth -= 1;
+      if (depth === 0) {
+        return { closeAt: i, depth: 0 };
+      }
+      i += block.close.length - 1;
+    }
+  }
+  return { closeAt: -1, depth };
+}
+
 export function tracksMultilineStrings(extension) {
-  return extension === 'py' || BACKTICK_EXTENSIONS.has(extension) || HEREDOC_EXTENSIONS.has(extension);
+  return extension === 'py' || extension === 'jl' || POWERSHELL_EXTENSIONS.has(extension)
+    || BACKTICK_EXTENSIONS.has(extension) || HEREDOC_EXTENSIONS.has(extension);
 }
 
 const QUOTES = ['"', "'", '`'];
@@ -233,6 +265,142 @@ function findInlineMarker(text, marker, extension, state) {
   return -1;
 }
 
+function lastNonEmpty(items) {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    if (items[i] !== '') {
+      return items[i];
+    }
+  }
+  return '';
+}
+
+function scanHashLine(text, extension, state) {
+  const block = getBlockCommentSyntax(extension);
+  const isPowerShell = POWERSHELL_EXTENSIONS.has(extension);
+  let quote = state?.quote ?? null;
+  let blockDepth = state?.blockDepth ?? 0;
+  const comments = [];
+  const codeParts = [];
+  let codeStart = 0;
+  let sawBlock = false;
+  let i = 0;
+
+  if (blockDepth > 0) {
+    const { closeAt, depth } = scanBlockComment(text, 0, block, blockDepth);
+    if (closeAt === -1) {
+      if (state) {
+        state.blockDepth = depth;
+      }
+      const comment = text.trim();
+      return { comment, comments: [comment], codeText: '', isCommentLine: true, sawBlock: true };
+    }
+    const before = text.slice(0, closeAt).trim();
+    if (before !== '') {
+      comments.push(before);
+    }
+    sawBlock = true;
+    blockDepth = 0;
+    i = closeAt + block.close.length;
+    codeStart = i;
+  }
+
+  for (; i < text.length; i += 1) {
+    const char = text[i];
+
+    if (quote) {
+      // Backslash is plain text in PowerShell strings; double-quoted strings escape with backtick.
+      const literal = quote === "'" && isPowerShell;
+      const escapeChar = isPowerShell && quote === '"' ? '`' : '\\';
+      if (char === escapeChar && !literal) {
+        i += 1;
+      } else if (text.startsWith(quote, i)) {
+        i += quote.length - 1;
+        quote = null;
+      }
+      continue;
+    }
+
+    // PowerShell uses backtick as its escape character rather than a quote delimiter.
+    if (isPowerShell && char === '`') {
+      i += 1;
+      continue;
+    }
+
+    if (QUOTES.includes(char)) {
+      // In Julia, ' right after a value, bracket, or transpose is transpose rather than a char literal.
+      if (char === "'" && extension === 'jl' && /[\w)\]}']/.test(text[i - 1] || '')) {
+        continue;
+      }
+      const triple = char.repeat(3);
+      if (state && extension === 'jl' && char !== "'" && text.startsWith(triple, i)) {
+        quote = triple;
+        i += 2;
+      } else {
+        quote = char;
+      }
+      continue;
+    }
+
+    if (text.startsWith(block.open, i)) {
+      codeParts.push(text.slice(codeStart, i));
+      const { closeAt, depth } = scanBlockComment(text, i + block.open.length, block, 1);
+      sawBlock = true;
+      if (closeAt === -1) {
+        const inner = text.slice(i + block.open.length).trim();
+        if (inner !== '') {
+          comments.push(inner);
+        }
+        blockDepth = depth;
+        codeStart = text.length;
+        break;
+      }
+      const inner = text.slice(i + block.open.length, closeAt).trim();
+      if (inner !== '') {
+        comments.push(inner);
+      }
+      i = closeAt + block.close.length - 1;
+      codeStart = i + 1;
+      continue;
+    }
+
+    if (char === '#' && (i === 0 || text[i - 1] === ' ' || text[i - 1] === '\t')) {
+      codeParts.push(text.slice(codeStart, i));
+      const inlineText = text.slice(i + 1).replace(/^[/#-]+/, '').trim();
+      comments.push(inlineText);
+      codeStart = text.length;
+      quote = null;
+      break;
+    }
+  }
+
+  if (codeStart < text.length) {
+    codeParts.push(text.slice(codeStart));
+  }
+  if (state) {
+    state.quote = quote?.length === 3 ? quote : null;
+    state.blockDepth = blockDepth;
+  }
+
+  const codeText = codeParts.join(' ').trim();
+  const hasCode = codeText !== '';
+  const comment = comments.length > 0 ? lastNonEmpty(comments) : (sawBlock && !hasCode ? '' : null);
+  const isCommentLine = !hasCode && (comments.length > 0 || sawBlock);
+  return { comment, comments, codeText, isCommentLine, sawBlock };
+}
+
+export function readHashBlockLine(text, extension, state) {
+  const trimmed = text.trimStart();
+  if (!state.quote && !state.blockDepth && trimmed.startsWith('#!')) {
+    return { comment: null, isCommentLine: false, isDoc: false };
+  }
+  const { comment, comments, codeText, isCommentLine, sawBlock } = scanHashLine(trimmed, extension, state);
+  const entry = { comment, comments, isCommentLine, isDoc: false };
+  if (sawBlock && !isCommentLine) {
+    entry.text = codeText;
+  }
+  return entry;
+}
+
 export function getComment(text, style, extension = '', state = null) {
   const trimmed = text.trimStart();
 
@@ -245,8 +413,11 @@ export function getComment(text, style, extension = '', state = null) {
       return cleanBlockComment(trimmed);
     }
   }
-  if (style === 'hash' && !state?.quote && trimmed.startsWith('#!')) {
+  if (style === 'hash' && !state?.quote && !state?.blockDepth && trimmed.startsWith('#!')) {
     return null;
+  }
+  if (style === 'hash' && getBlockCommentSyntax(extension)) {
+    return scanHashLine(trimmed, extension, state).comment;
   }
 
   const marker = MARKERS[style];
@@ -254,5 +425,7 @@ export function getComment(text, style, extension = '', state = null) {
   if (index === -1) {
     return null;
   }
-  return trimmed.slice(index + marker.length).replace(/^[/#-]+/, '').trim();
+  // Strip leading ! on slash comments so Zig and Rust //! doc comments read cleanly.
+  const leading = style === 'slash' ? /^[/!#-]+/ : /^[/#-]+/;
+  return trimmed.slice(index + marker.length).replace(leading, '').trim();
 }
