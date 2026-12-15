@@ -7,6 +7,11 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `slop-check --explain <rule>` prints a rule's severity, default status, reason and examples
+  from `docs/rules.md`, which is now included in the npm package. Action PR comments and
+  inline annotations link each rule to its section in `docs/rules.md` at the running version
+  tag ([#194](https://github.com/tisankanj/slop-check/issues/194)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 

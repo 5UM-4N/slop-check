@@ -11,6 +11,7 @@ import { runCheck } from './run.js';
 import { badgeMarkdown } from './score.js';
 
 const MARKER = '<!-- slop-check -->';
+const REPO_URL = 'https://github.com/tisankanj/slop-check';
 const ZERO_SHA = '0'.repeat(40);
 // GitHub rejects comments over 65536 characters.
 const MAX_REPORT_LENGTH = 60000;
@@ -142,13 +143,27 @@ function byWeightThenLocation(a, b) {
   return a.line - b.line;
 }
 
+let cachedDocsUrl;
+
+function docsUrl() {
+  if (!cachedDocsUrl) {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    cachedDocsUrl = `${REPO_URL}/blob/v${version}/docs/rules.md`;
+  }
+  return cachedDocsUrl;
+}
+
+function ruleDocUrl(rule) {
+  return `${docsUrl()}#${encodeURIComponent(rule)}`;
+}
+
 export function formatAnnotations(findings) {
   const fileFindings = findings.filter((finding) => finding.file && Number.isInteger(finding.line));
   fileFindings.sort(byWeightThenLocation);
   return fileFindings.slice(0, MAX_ANNOTATIONS).map((finding) => {
     const file = escapeProperty(finding.file);
     const title = escapeProperty(finding.rule);
-    const message = escapeMessage(finding.message);
+    const message = escapeMessage(`${finding.message} ${ruleDocUrl(finding.rule)}`);
     return `::warning file=${file},line=${finding.line},title=${title}::${message}`;
   });
 }
@@ -184,11 +199,16 @@ function commentMarker(folder) {
   return folder ? `<!-- slop-check: ${encodeURIComponent(folder)} -->` : MARKER;
 }
 
+function ruleDocLinks(findings) {
+  const rules = [...new Set(findings.map((finding) => finding.rule))];
+  return rules.map((rule) => `[\`${rule}\`](${ruleDocUrl(rule)})`).join(', ');
+}
+
 function buildReport(result, marker = MARKER) {
   const fullText = formatText(result, { color: false, allHint: false });
   const text = fullText.length > MAX_REPORT_LENGTH ? shortenReport(result.findings) : fullText;
   const fence = codeFence(text);
-  return [
+  const lines = [
     marker,
     `### Slop score: ${result.score}/100 (${result.label})`,
     '',
@@ -196,9 +216,12 @@ function buildReport(result, marker = MARKER) {
     text.trimEnd(),
     fence,
     '',
-    badgeMarkdown(result.score, result.color),
-    '',
-  ].join('\n');
+  ];
+  if (result.findings.length > 0) {
+    lines.push(`Rules: ${ruleDocLinks(result.findings)}`, '');
+  }
+  lines.push(badgeMarkdown(result.score, result.color), '');
+  return lines.join('\n');
 }
 
 // Only a personal access token can read /user. GITHUB_TOKEN is refused, and it posts as a bot.

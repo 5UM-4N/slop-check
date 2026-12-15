@@ -306,6 +306,7 @@ slop-check [base]          check the current branch against base
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
+  --explain <rule>         explain a rule with examples
   --no-color               plain output (NO_COLOR is also respected)
   -h, --help               show help
   -v, --version            show the version

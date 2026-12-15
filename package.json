@@ -11,6 +11,7 @@
     "src",
     "!src/action.js",
     "!src/action-main.js",
+    "docs/rules.md",
     "README.md",
     "LICENSE"
   ],

@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RULES } from '../src/rules.js';
 import { commitFile, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js';
 
 const BIN = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
@@ -26,7 +27,7 @@ test('--version prints the package version', () => {
 test('--help lists every flag', () => {
   const { stdout, code } = run(tmpdir(), ['--help']);
   assert.equal(code, 0);
-  for (const flag of ['--staged', '--all', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--no-color', '--help', '--version']) {
+  for (const flag of ['--staged', '--all', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--explain', '--no-color', '--help', '--version']) {
     assert.ok(stdout.includes(flag), flag);
   }
 });
@@ -240,4 +241,56 @@ test('warns on stderr and in text scope when no base branch is found', (t) => {
   assert.equal(withBase.stderr, '');
   assert.match(withBase.stdout, /changes since trunk/);
   assert.match(withBase.stdout, /placeholder-code/);
+});
+
+test('--explain prints severity, default status, why, and examples for a rule', () => {
+  const emptyCatch = run(tmpdir(), ['--explain', 'empty-catch']);
+  assert.equal(emptyCatch.code, 0);
+  assert.equal(emptyCatch.stderr, '');
+  assert.match(emptyCatch.stdout, /^## empty-catch\n/);
+  assert.match(emptyCatch.stdout, /High\./);
+  assert.match(emptyCatch.stdout, /On by default\./);
+  assert.match(emptyCatch.stdout, /Why:/);
+  assert.match(emptyCatch.stdout, /\/\/ Bad/);
+  assert.match(emptyCatch.stdout, /\/\/ Good/);
+
+  const emDash = run(tmpdir(), ['--explain', 'em-dash']);
+  assert.equal(emDash.code, 0);
+  assert.match(emDash.stdout, /Off by default\./);
+  assert.match(emDash.stdout, /Why it is off:/);
+});
+
+test('--explain documents every rule with severity, default status, why, and Bad/Good examples', () => {
+  for (const rule of RULES) {
+    const result = run(tmpdir(), ['--explain', rule.id]);
+    assert.equal(result.code, 0, rule.id);
+    assert.equal(result.stderr, '', rule.id);
+    assert.ok(result.stdout.startsWith(`## ${rule.id}\n`), rule.id);
+    assert.deepEqual(result.stdout.match(/^## .+$/gm), [`## ${rule.id}`]);
+    const severity = rule.weight >= 5 ? 'High' : (rule.weight >= 3 ? 'Medium' : 'Low');
+    assert.match(result.stdout, new RegExp(`\\b${severity}\\.`), rule.id);
+    const expectedDefault = rule.defaultOn ? 'On by default\\.' : 'Off by default\\.';
+    assert.match(result.stdout, new RegExp(expectedDefault), rule.id);
+    assert.match(result.stdout, /\bWhy(?: it is off)?:/, rule.id);
+    assert.match(result.stdout, /\bBad[:\s]/, rule.id);
+    assert.match(result.stdout, /\bGood[:\s]/, rule.id);
+  }
+});
+
+test('--explain with an unknown or missing rule exits 2 and lists valid ids', () => {
+  const unknown = run(tmpdir(), ['--explain', 'nope']);
+  assert.equal(unknown.code, 2);
+  assert.equal(unknown.stdout, '');
+  assert.match(unknown.stderr, /^slop-check: unknown rule "nope"/);
+  assert.match(unknown.stderr, /empty-catch/);
+  assert.match(unknown.stderr, /ai-attribution/);
+
+  const missing = run(tmpdir(), ['--explain']);
+  assert.equal(missing.code, 2);
+  assert.equal(missing.stdout, '');
+});
+
+test('package.json includes docs/rules.md in files', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.files.includes('docs/rules.md'));
 });

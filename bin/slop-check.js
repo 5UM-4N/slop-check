@@ -23,6 +23,7 @@ Options:
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
+  --explain <rule>         explain a rule with examples
   --no-color               plain output (NO_COLOR is also respected)
   -h, --help               show this help
   -v, --version            show the version
@@ -36,6 +37,7 @@ const OPTIONS = {
   'max-score': { type: 'string' },
   ignore: { type: 'string', multiple: true },
   'list-rules': { type: 'boolean' },
+  explain: { type: 'string' },
   'no-color': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
@@ -72,6 +74,24 @@ function listRules() {
   return `${rows.join('\n')}\n`;
 }
 
+function explainRule(ruleId) {
+  const rule = RULES.find((item) => item.id === ruleId);
+  if (!rule) {
+    const validIds = RULES.map((item) => item.id).join(', ');
+    throw new SlopCheckError(`unknown rule "${ruleId}". Valid rules: ${validIds}`);
+  }
+  const docs = readFileSync(new URL('../docs/rules.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const heading = `## ${rule.id}\n`;
+  const start = docs.startsWith(heading) ? 0 : docs.indexOf(`\n${heading}`);
+  if (start === -1) {
+    throw new SlopCheckError(`no documentation found for rule "${rule.id}"`);
+  }
+  const sectionStart = docs.startsWith(heading) ? 0 : start + 1;
+  const next = docs.indexOf('\n## ', sectionStart + heading.length);
+  const section = (next === -1 ? docs.slice(sectionStart) : docs.slice(sectionStart, next)).trimEnd();
+  return `${section}\n`;
+}
+
 function parseMaxScore(value) {
   if (value === undefined) {
     return null;
@@ -104,6 +124,10 @@ function main() {
   }
   if (flags['list-rules']) {
     process.stdout.write(listRules());
+    return 0;
+  }
+  if (flags.explain !== undefined) {
+    process.stdout.write(explainRule(flags.explain));
     return 0;
   }
   if (flags.staged && flags.all) {
