@@ -31,6 +31,11 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- On a `push` event to a branch other than the default branch, the Action diffs against the
+  default-branch merge base instead of `before`, so merging the default branch into a feature
+  branch does not score teammates' lines. Pushes to the default branch still use `before`
+  ([#90](https://github.com/tisankanj/slop-check/issues/90)).
+
 - `empty-catch` no longer flags a catch that names only a generic type whose arguments carry a
   comma, such as `catch (MyEx<A, B>)` in C# or `catch (std::pair<int, int>)` in C++. A catch
   that also names the error stays flagged ([#149](https://github.com/tisankanj/slop-check/issues/149)).

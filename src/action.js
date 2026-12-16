@@ -82,13 +82,44 @@ function requirePullRequestHead(eventName, event, root) {
   );
 }
 
-function pickBaseSha(eventName, event, root) {
+function isNonDefaultBranchPush(eventName, event) {
+  const defaultBranch = event.repository?.default_branch;
+  return eventName === 'push'
+    && typeof event.ref === 'string'
+    && event.ref.startsWith('refs/heads/')
+    && typeof defaultBranch === 'string'
+    && defaultBranch.length > 0
+    && !defaultBranch.startsWith('-')
+    && event.ref !== `refs/heads/${defaultBranch}`;
+}
+
+function findDefaultBranchRef(root, defaultBranch) {
+  for (const candidate of [`origin/${defaultBranch}`, defaultBranch]) {
+    if (commitExists(root, candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function pickBase(eventName, event, root) {
   if (event.pull_request) {
-    return event.pull_request.base.sha;
+    return { baseSha: event.pull_request.base.sha };
+  }
+  // A push to a feature branch may merge the default branch in; diffing from `before`
+  // would score every line brought in from the default branch (#90).
+  if (isNonDefaultBranchPush(eventName, event)) {
+    const ref = findDefaultBranchRef(root, event.repository.default_branch);
+    if (ref) {
+      return { ref };
+    }
+    throw new SlopCheckError(
+      `base branch ${event.repository.default_branch} is not in this clone. Use actions/checkout with fetch-depth: 0.`,
+    );
   }
   if (eventName === 'push' && event.before && event.before !== ZERO_SHA) {
     if (commitExists(root, event.before)) {
-      return event.before;
+      return { baseSha: event.before };
     }
     // The commit is missing. In a shallow clone that is the default checkout, and falling back
     // to the default base would check nothing and pass with any max-score (#89). After a real
@@ -100,7 +131,7 @@ function pickBaseSha(eventName, event, root) {
       );
     }
   }
-  return undefined;
+  return {};
 }
 
 // A fence longer than any backtick run in the text, so file names cannot close it.
@@ -348,7 +379,7 @@ export async function runAction({ env, fetchFn, cwd }) {
     requirePullRequestHead(env.GITHUB_EVENT_NAME, event, root);
     result = inputs.scope === 'all'
       ? runCheck({ cwd: workdir, mode: 'all', config })
-      : runCheck({ cwd: workdir, mode: 'branch', baseSha: pickBaseSha(env.GITHUB_EVENT_NAME, event, root), config });
+      : runCheck({ cwd: workdir, mode: 'branch', ...pickBase(env.GITHUB_EVENT_NAME, event, root), config });
   } catch (error) {
     if (!(error instanceof SlopCheckError)) {
       throw error;
