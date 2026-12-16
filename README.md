@@ -227,6 +227,11 @@ more than once in ten was narrowed or switched off. On those four repos the
 default rules now report 23 findings in total, almost all of them real restating
 comments and real `as any` casts.
 
+To repeat that run on the pinned commits, run `npm run calibrate` from a clone
+of this repo (or `npm run calibrate -- --rule <id>` to inspect each finding).
+See [scripts/calibrate.js](scripts/calibrate.js) and
+[CONTRIBUTING.md](CONTRIBUTING.md#adding-or-changing-a-rule).
+
 If slop-check flags something a careful person wrote on purpose, that is a bug.
 Please [open an issue](https://github.com/tisankanj/slop-check/issues) with the line.
 

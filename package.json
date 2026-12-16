@@ -15,7 +15,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "calibrate": "node scripts/calibrate.js"
   },
   "engines": {
     "node": ">=20"
