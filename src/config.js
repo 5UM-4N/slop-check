@@ -6,9 +6,10 @@ import { RULES } from './rules.js';
 
 const CONFIG_FILE = '.slopcheckrc.json';
 
-const KNOWN_KEYS = ['rules', 'ignore', 'maxScore'];
+const KNOWN_KEYS = ['rules', 'ignore', 'overrides', 'maxScore'];
 // Allowed so a config can point at a JSON schema if the project adds one later.
 const ALLOWED_KEYS = ['$schema'];
+const OVERRIDE_KEYS = ['files', 'rules'];
 
 export const DEFAULT_IGNORE = [
   '**/node_modules/**',
@@ -169,11 +170,11 @@ function editDistance(a, b) {
 }
 
 // The known key a mistyped key most likely meant, or null if none is close.
-function suggestKey(key) {
+function suggestKey(key, knownKeys = KNOWN_KEYS) {
   const lower = key.toLowerCase();
   let best = null;
   let bestDistance = 3;
-  for (const known of KNOWN_KEYS) {
+  for (const known of knownKeys) {
     const distance = editDistance(lower, known.toLowerCase());
     if (distance < bestDistance) {
       best = known;
@@ -183,8 +184,69 @@ function suggestKey(key) {
   return best;
 }
 
+function readRules(rawRules, knownIds, warnings, location) {
+  const rules = {};
+  for (const [id, value] of Object.entries(rawRules)) {
+    if (!knownIds.includes(id)) {
+      warnings.push(`unknown rule "${id}" in ${location}`);
+    } else if (value !== 'on' && value !== 'off') {
+      warnings.push(`rule "${id}" in ${location} must be "on" or "off"`);
+    } else {
+      rules[id] = value;
+    }
+  }
+  return rules;
+}
+
+function readOverrides(rawOverrides, knownIds, warnings) {
+  if (rawOverrides === undefined) {
+    return [];
+  }
+  if (!Array.isArray(rawOverrides)) {
+    warnings.push(`"overrides" in ${CONFIG_FILE} must be a list of override entries`);
+    return [];
+  }
+
+  const overrides = [];
+  for (let i = 0; i < rawOverrides.length; i += 1) {
+    const entry = rawOverrides[i];
+    const location = `overrides[${i}] of ${CONFIG_FILE}`;
+    if (!isPlainObject(entry)) {
+      warnings.push(`overrides[${i}] in ${CONFIG_FILE} must be an object`);
+      continue;
+    }
+
+    for (const key of Object.keys(entry)) {
+      if (!OVERRIDE_KEYS.includes(key)) {
+        const suggestion = suggestKey(key, OVERRIDE_KEYS);
+        const hint = suggestion ? `. Did you mean "${suggestion}"?` : '';
+        warnings.push(`unknown key "${key}" in ${location}${hint}`);
+      }
+    }
+
+    const hasFiles = Array.isArray(entry.files)
+      && entry.files.length > 0
+      && entry.files.every((item) => typeof item === 'string' && item !== '');
+    if (!hasFiles) {
+      warnings.push(`"files" in ${location} must be a non-empty list of patterns`);
+    }
+
+    let rules = {};
+    if (!isPlainObject(entry.rules)) {
+      warnings.push(`"rules" in ${location} must be an object such as { "em-dash": "off" }`);
+    } else {
+      rules = readRules(entry.rules, knownIds, warnings, location);
+    }
+
+    if (hasFiles && Object.keys(rules).length > 0) {
+      overrides.push({ files: [...entry.files], rules });
+    }
+  }
+  return overrides;
+}
+
 export function loadConfig(rootDir) {
-  const config = { rules: {}, ignore: [], maxScore: null, warnings: [], errors: [] };
+  const config = { rules: {}, ignore: [], overrides: [], maxScore: null, warnings: [], errors: [] };
   const path = join(rootDir, CONFIG_FILE);
   if (!existsSync(path)) {
     return config;
@@ -210,19 +272,13 @@ export function loadConfig(rootDir) {
       config.warnings.push(`unknown key "${key}" in ${CONFIG_FILE}${hint}`);
     }
   }
-  if (raw.rules !== undefined && !isPlainObject(raw.rules)) {
-    config.warnings.push(`"rules" in ${CONFIG_FILE} must be an object such as { "em-dash": "on" }`);
-    raw.rules = {};
-  }
 
   const knownIds = RULES.map((rule) => rule.id);
-  for (const [id, value] of Object.entries(raw.rules || {})) {
-    if (!knownIds.includes(id)) {
-      config.warnings.push(`unknown rule "${id}" in ${CONFIG_FILE}`);
-    } else if (value !== 'on' && value !== 'off') {
-      config.warnings.push(`rule "${id}" in ${CONFIG_FILE} must be "on" or "off"`);
+  if (raw.rules !== undefined) {
+    if (!isPlainObject(raw.rules)) {
+      config.warnings.push(`"rules" in ${CONFIG_FILE} must be an object such as { "em-dash": "on" }`);
     } else {
-      config.rules[id] = value;
+      config.rules = readRules(raw.rules, knownIds, config.warnings, CONFIG_FILE);
     }
   }
 
@@ -235,6 +291,8 @@ export function loadConfig(rootDir) {
     }
   }
 
+  config.overrides = readOverrides(raw.overrides, knownIds, config.warnings);
+
   if (raw.maxScore !== undefined) {
     if (Number.isInteger(raw.maxScore) && raw.maxScore >= 0 && raw.maxScore <= 100) {
       config.maxScore = raw.maxScore;
@@ -246,12 +304,27 @@ export function loadConfig(rootDir) {
   return config;
 }
 
-export function enabledRules(config) {
+export function enabledRules(config, path) {
   const enabled = new Set();
   for (const rule of RULES) {
     const setting = config.rules[rule.id];
     if (setting === 'on' || (setting === undefined && rule.defaultOn)) {
       enabled.add(rule.id);
+    }
+  }
+  if (!path || !config.overrides?.length) {
+    return enabled;
+  }
+  for (const override of config.overrides) {
+    if (!override.files.some((pattern) => matchGlob(pattern, path))) {
+      continue;
+    }
+    for (const [id, value] of Object.entries(override.rules)) {
+      if (value === 'on') {
+        enabled.add(id);
+      } else if (value === 'off') {
+        enabled.delete(id);
+      }
     }
   }
   return enabled;

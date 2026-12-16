@@ -7,6 +7,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `.slopcheckrc.json` supports `overrides` to turn rules on or off for matching paths using the
+  same glob patterns as `ignore`. Later entries win over earlier ones and over top-level `rules`;
+  commit messages are unaffected ([#192](https://github.com/tisankanj/slop-check/issues/192)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 

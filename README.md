@@ -238,12 +238,16 @@ also why AI credit lines in commits are off by default: many teams require them.
 
 ## Config
 
-Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A broken config (bad JSON, a non-object, or an invalid `maxScore`) is a usage error: slop-check exits `2` instead of running with defaults. Unknown keys, unknown rule names, and a wrong type for `rules` or `ignore` only give a warning.
+Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A broken config (bad JSON, a non-object, or an invalid `maxScore`) is a usage error: slop-check exits `2` instead of running with defaults. Unknown keys, unknown rule names, and a wrong type for `rules`, `ignore` or `overrides` only give a warning.
 
 ```json
 {
   "rules": { "em-dash": "on", "restating-comment": "off" },
   "ignore": ["docs/legacy/**", "**/*.generated.ts"],
+  "overrides": [
+    { "files": ["docs/**"], "rules": { "em-dash": "off" } },
+    { "files": ["tools/dev-server/**"], "rules": { "debug-leftover": "off" } }
+  ],
   "maxScore": 30
 }
 ```
@@ -252,6 +256,12 @@ Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A
 `docs` or `docs/` to ignore a folder and its contents, or explicit patterns
 such as `./docs/**` and `/docs/**`. A pattern without a slash matches that name
 at any depth.
+
+`overrides` turns rules `"on"` or `"off"` for matching paths without ignoring the
+rest of the rules on those files. Each entry takes `files` (using the same glob
+patterns as `ignore`) and `rules`. Later entries win over earlier ones, and every
+matching entry wins over the top-level `rules`. Commit messages have no path, so
+`overrides` never applies to them.
 
 On the command line, `--ignore <glob>` adds a pattern on top of this list. Repeat
 it to add more: `npx @tisankan/slop-check --ignore docs --ignore "**/*.generated.ts"`.
