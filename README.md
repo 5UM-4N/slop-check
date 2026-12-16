@@ -267,6 +267,13 @@ Add `slop-check-ignore` anywhere on a line to skip that line.
 npx --yes @tisankan/slop-check --staged --max-score 30
 ```
 
+To check the commit message before the commit is created, add a `commit-msg` hook too:
+
+```bash
+# .git/hooks/commit-msg
+npx --yes @tisankan/slop-check --commit-msg "$1" --max-score 0
+```
+
 ## pre-commit framework
 
 To use slop-check with the [pre-commit](https://pre-commit.com) framework, add this to `.pre-commit-config.yaml`:
@@ -274,14 +281,21 @@ To use slop-check with the [pre-commit](https://pre-commit.com) framework, add t
 ```yaml
 repos:
   - repo: https://github.com/tisankanj/slop-check
-    rev: v1.4.0
+    rev: vX.Y.Z # use a release tag that includes slop-check-commit-msg
     hooks:
       - id: slop-check
         args: [--max-score, '30']
+      - id: slop-check-commit-msg
+        args: [--max-score, '0']
 ```
 
-The hook checks the staged diff itself, so it does not need filenames passed by pre-commit.
-With these arguments, it blocks the commit when the score exceeds 30. Without a
+Run `pre-commit install --hook-type commit-msg` so pre-commit also runs the
+`slop-check-commit-msg` hook on commit messages (it skips Git comment lines,
+respecting `core.commentChar` and `core.commentString`, and checks commit rules
+such as `buzzword` and, when enabled, `ai-attribution`).
+
+The `slop-check` hook checks the staged diff itself, so it does not need filenames passed by pre-commit.
+With these arguments, each hook blocks the commit when the score exceeds its limit. Without a
 score limit in the hook arguments or project configuration, it only reports findings,
 and because the hook then always exits 0, pre-commit hides its output. To see the
 findings without a score limit, set `verbose: true` on the hook:
@@ -300,6 +314,7 @@ repos:
 ```text
 slop-check [base]          check the current branch against base
   --staged                 check staged changes only
+  --commit-msg <file>      check a commit message file (for a commit-msg hook)
   --all                    check every tracked file
   --json                   print JSON instead of text
   --badge                  print a README badge for this score

@@ -26,7 +26,7 @@ test('--version prints the package version', () => {
 test('--help lists every flag', () => {
   const { stdout, code } = run(tmpdir(), ['--help']);
   assert.equal(code, 0);
-  for (const flag of ['--staged', '--all', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--no-color', '--help', '--version']) {
+  for (const flag of ['--staged', '--commit-msg', '--all', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--no-color', '--help', '--version']) {
     assert.ok(stdout.includes(flag), flag);
   }
 });
@@ -240,4 +240,234 @@ test('warns on stderr and in text scope when no base branch is found', (t) => {
   assert.equal(withBase.stderr, '');
   assert.match(withBase.stdout, /changes since trunk/);
   assert.match(withBase.stdout, /placeholder-code/);
+});
+
+test('--commit-msg flags buzzwords, skips # lines and respects --max-score', (t) => {
+  const dir = makeRepo(t);
+  const msgFile = join(dir, '.git', 'COMMIT_EDITMSG');
+  writeFileSync(
+    msgFile,
+    [
+      'feat: supercharge retries',
+      '',
+      '# Please enter the commit message for your changes.',
+      '# Co-Authored-By: Claude <noreply@anthropic.com>',
+      '# ------------------------ >8 ------------------------',
+      'diff --git a/a.js b/a.js',
+      '+// cutting-edge tapestry',
+      '',
+    ].join('\n'),
+  );
+
+  const report = run(dir, ['--commit-msg', msgFile]);
+  assert.equal(report.code, 0);
+  assert.equal(report.stderr, '');
+  assert.match(report.stdout, /commit message/);
+  assert.match(report.stdout, /buzzword/);
+  assert.match(report.stdout, /Slop score: 5\/100/);
+
+  const fail = run(dir, ['--commit-msg', msgFile, '--max-score', '0']);
+  assert.equal(fail.code, 1);
+  assert.match(fail.stdout, /Score 5 is above the limit of 0\./);
+
+  const pass = run(dir, ['--commit-msg', msgFile, '--max-score', '5']);
+  assert.equal(pass.code, 0);
+  assert.doesNotMatch(pass.stdout, /above the limit/);
+});
+
+test('--commit-msg reports ai-attribution only when enabled in config', (t) => {
+  const dir = makeRepo(t);
+  const msgFile = join(dir, 'COMMIT_EDITMSG');
+  writeFileSync(
+    msgFile,
+    'feat: add cache\r\n\r\nCo-Authored-By: Claude <noreply@anthropic.com>\r\n# Co-Authored-By: Copilot <copilot@github.com>\r\n',
+  );
+
+  const off = run(dir, ['--commit-msg', msgFile, '--max-score', '0', '--json']);
+  assert.equal(off.code, 0);
+  assert.deepEqual(JSON.parse(off.stdout).findings, []);
+
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{ "rules": { "ai-attribution": "on" }, "maxScore": 0 }');
+  const on = run(dir, ['--commit-msg', msgFile, '--json']);
+  assert.equal(on.code, 1);
+  const parsed = JSON.parse(on.stdout);
+  assert.equal(parsed.mode, 'commit-msg');
+  assert.equal(parsed.base, null);
+  assert.equal(parsed.files, 0);
+  assert.equal(parsed.addedLines, 2);
+  assert.equal(parsed.score, 25);
+  assert.equal(parsed.passed, false);
+  assert.deepEqual(parsed.findings.map((f) => [f.rule, f.commit]), [['ai-attribution', 'message']]);
+
+  const override = run(dir, ['--commit-msg', msgFile, '--max-score', '25']);
+  assert.equal(override.code, 0);
+});
+
+test('--commit-msg ignores buzzwords in # comment lines and accepts clean messages', (t) => {
+  const dir = makeRepo(t);
+  const msgFile = join(dir, 'COMMIT_EDITMSG');
+  writeFileSync(
+    msgFile,
+    '\uFEFFfeat: cache user lookups\n\n# supercharge cutting-edge tapestry\n',
+  );
+
+  const result = run(dir, ['--commit-msg', msgFile, '--max-score', '0']);
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /Slop score: 0\/100/);
+  assert.match(result.stdout, /No slop found\./);
+});
+
+test('--commit-msg supports pre-commit argument order and --commit-msg=<file>', (t) => {
+  const dir = makeRepo(t);
+  const msgFile = join(dir, 'COMMIT_EDITMSG');
+  writeFileSync(msgFile, 'feat: supercharge retries\n');
+
+  // pre-commit runs: <entry> <args...> <filename>
+  const preCommitOrder = run(dir, ['--commit-msg', '--max-score', '0', msgFile]);
+  assert.equal(preCommitOrder.code, 1);
+  assert.match(preCommitOrder.stdout, /buzzword/);
+
+  const equalsForm = run(dir, [`--commit-msg=${msgFile}`, '--max-score', '0']);
+  assert.equal(equalsForm.code, 1);
+  assert.match(equalsForm.stdout, /buzzword/);
+});
+
+test('--commit-msg validates usage and unreadable files with exit 2', (t) => {
+  const dir = makeRepo(t);
+  const msgFile = join(dir, 'COMMIT_EDITMSG');
+  writeFileSync(msgFile, 'feat: clean message\n');
+
+  const missingArg = run(dir, ['--commit-msg']);
+  assert.equal(missingArg.code, 2);
+  assert.match(missingArg.stderr, /^slop-check: /);
+
+  const emptyEquals = run(dir, ['--commit-msg=']);
+  assert.equal(emptyEquals.code, 2);
+  assert.match(emptyEquals.stderr, /^slop-check: /);
+
+  const extraArg = run(dir, ['--commit-msg', msgFile, 'main']);
+  assert.equal(extraArg.code, 2);
+  assert.match(extraArg.stderr, /^slop-check: /);
+
+  const missingFile = run(dir, ['--commit-msg', join(dir, 'nope.txt')]);
+  assert.equal(missingFile.code, 2);
+  assert.match(missingFile.stderr, /^slop-check: could not read commit message file/);
+
+  for (const other of ['--staged', '--all']) {
+    const conflict = run(dir, ['--commit-msg', other, msgFile]);
+    assert.equal(conflict.code, 2);
+    assert.match(conflict.stderr, /^slop-check: /);
+  }
+
+  for (const repeated of [
+    ['--commit-msg', '--commit-msg', msgFile],
+    [`--commit-msg=${msgFile}`, `--commit-msg=${msgFile}`],
+    ['--commit-msg', `--commit-msg=${msgFile}`],
+    [`--commit-msg=${msgFile}`, '--commit-msg'],
+    ['--commit-msg', msgFile, `--commit-msg=${msgFile}`],
+  ]) {
+    const dup = run(dir, repeated);
+    assert.equal(dup.code, 2, repeated.join(' '));
+    assert.match(dup.stderr, /^slop-check: use --commit-msg only once\n$/);
+  }
+});
+
+test('--commit-msg respects git core.commentChar and falls back to #', (t) => {
+  const dir = makeRepo(t);
+  const emptyConfig = join(dir, 'empty.gitconfig');
+  writeFileSync(emptyConfig, '');
+  const isolatedEnv = { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: emptyConfig };
+  const msgFile = join(dir, '.git', 'COMMIT_EDITMSG');
+
+  // With core.commentChar set to ';', ';' comments and scissors are skipped while '#' stays part of the message.
+  spawnSync('git', ['config', 'core.commentChar', ';'], { cwd: dir, encoding: 'utf8' });
+  writeFileSync(
+    msgFile,
+    [
+      'feat: clean title',
+      '',
+      '; supercharge comment line',
+      '; ------------------------ >8 ------------------------',
+      'diff --git a/a.js b/a.js',
+      '+// cutting-edge tapestry',
+    ].join('\n'),
+  );
+  const clean = run(dir, ['--commit-msg', msgFile, '--max-score', '0'], isolatedEnv);
+  assert.equal(clean.code, 0);
+  assert.match(clean.stdout, /Slop score: 0\/100/);
+
+  writeFileSync(msgFile, 'feat: clean title\n\n# supercharge heading\n; ignored comment\n');
+  const hashKept = run(dir, ['--commit-msg', msgFile, '--max-score', '0'], isolatedEnv);
+  assert.equal(hashKept.code, 1);
+  assert.match(hashKept.stdout, /buzzword/);
+
+  // 'auto' detects a non-# Git comment prefix (scissors or template block) and falls back to '#'.
+  spawnSync('git', ['config', 'core.commentChar', 'auto'], { cwd: dir, encoding: 'utf8' });
+  writeFileSync(
+    msgFile,
+    [
+      'feat: clean title',
+      '',
+      '# supercharge heading',
+      '',
+      '; Please enter the commit message for your changes.',
+      '; cutting-edge comment',
+      '; ------------------------ >8 ------------------------',
+      '+// unleash the beast',
+    ].join('\n'),
+  );
+  const autoSemicolon = run(dir, ['--commit-msg', msgFile, '--max-score', '0', '--json'], isolatedEnv);
+  assert.equal(autoSemicolon.code, 1);
+  const autoParsed = JSON.parse(autoSemicolon.stdout);
+  assert.equal(autoParsed.addedLines, 2);
+  assert.deepEqual(autoParsed.findings.map((f) => f.rule), ['buzzword']);
+
+  writeFileSync(msgFile, 'auto: clean title\n\n# supercharge comment\n');
+  const autoFallback = run(dir, ['--commit-msg', msgFile, '--max-score', '0', '--json'], isolatedEnv);
+  assert.equal(autoFallback.code, 0);
+  assert.equal(JSON.parse(autoFallback.stdout).addedLines, 1);
+
+  // core.commentString overrides an earlier core.commentChar (and vice versa).
+  spawnSync('git', ['config', 'core.commentChar', '#'], { cwd: dir, encoding: 'utf8' });
+  spawnSync('git', ['config', 'core.commentString', '//'], { cwd: dir, encoding: 'utf8' });
+  writeFileSync(
+    msgFile,
+    [
+      'feat: clean title',
+      '',
+      '// supercharge comment',
+      '// ------------------------ >8 ------------------------',
+      'diff --git a/a.js b/a.js',
+      '+// cutting-edge tapestry',
+    ].join('\n'),
+  );
+  const commentStringWins = run(dir, ['--commit-msg', msgFile, '--max-score', '0', '--json'], isolatedEnv);
+  assert.equal(commentStringWins.code, 0);
+  assert.equal(JSON.parse(commentStringWins.stdout).addedLines, 1);
+
+  writeFileSync(msgFile, 'feat: clean title\n\n# supercharge heading\n// ignored comment\n');
+  const hashKeptUnderCommentString = run(dir, ['--commit-msg', msgFile, '--max-score', '0'], isolatedEnv);
+  assert.equal(hashKeptUnderCommentString.code, 1);
+  assert.match(hashKeptUnderCommentString.stdout, /buzzword/);
+
+  const nonRepo = makeTempDir(t, 'slop-check-msg-nogit-');
+  const outsideMsg = join(nonRepo, 'COMMIT_EDITMSG');
+  writeFileSync(outsideMsg, 'feat: clean title\n\n# supercharge comment\n');
+  const outside = run(nonRepo, ['--commit-msg', outsideMsg, '--max-score', '0', '--json'], isolatedEnv);
+  assert.equal(outside.code, 0);
+  assert.equal(JSON.parse(outside.stdout).addedLines, 1);
+});
+
+test('.pre-commit-hooks.yaml defines a commit-msg hook whose entry works with args', (t) => {
+  const hooksYaml = readFileSync(new URL('../.pre-commit-hooks.yaml', import.meta.url), 'utf8');
+  assert.match(hooksYaml, /id:\s*slop-check-commit-msg/);
+  assert.match(hooksYaml, /entry:\s*slop-check --commit-msg/);
+  assert.match(hooksYaml, /stages:\s*\[commit-msg\]/);
+
+  const dir = makeRepo(t);
+  const msgFile = join(dir, 'COMMIT_EDITMSG');
+  writeFileSync(msgFile, 'feat: elevate your workflow\n');
+  const result = run(dir, ['--commit-msg', '--max-score', '0', msgFile]);
+  assert.equal(result.code, 1);
+  assert.match(result.stdout, /buzzword/);
 });
