@@ -107,7 +107,7 @@ at least 1, so `--max-score 0` always catches it.
 ```yaml
 # .github/workflows/slop-check.yml
 name: slop-check
-on: pull_request
+on: [pull_request, merge_group]
 
 permissions:
   contents: read

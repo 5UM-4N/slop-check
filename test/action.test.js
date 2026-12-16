@@ -673,3 +673,35 @@ test('working-directory outside the workspace or missing fails', async (t) => {
     assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
   }
 });
+
+test('merge_group uses merge_group.base_sha even without a main or master branch (#50)', async (t) => {
+  const { repo, env, baseSha } = setup(t, {
+    eventName: 'merge_group',
+    inputs: { INPUT_COMMENT: 'true' },
+  });
+  git(repo, 'branch', '-m', 'main', 'develop');
+  writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({
+    merge_group: {
+      base_sha: baseSha,
+      head_sha: git(repo, 'rev-parse', 'HEAD').trim(),
+      base_ref: 'refs/heads/develop',
+    },
+  }));
+  const { calls, fetchFn } = fakeFetch([]);
+  const result = await quietly(() => runAction({ env, fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: 25, failed: false });
+  assert.equal(calls.length, 0);
+  const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+  assert.match(summary, /Slop score: 25\/100/);
+  assert.match(summary, /empty-catch/);
+  assert.ok(summary.includes(baseSha.slice(0, 7)));
+  assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), 'score=25\nfindings=1\nlabel=Needs a once-over\n');
+});
+
+test('merge_group with a missing base_sha fails with the fetch-depth hint (#50)', async (t) => {
+  const event = { merge_group: { base_sha: 'deadbeef'.repeat(5) } };
+  const { repo, env } = setup(t, { eventName: 'merge_group', event, inputs: { INPUT_COMMENT: 'false' } });
+  const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
+  assert.match(output, /::error::.*fetch-depth: 0/);
+});
