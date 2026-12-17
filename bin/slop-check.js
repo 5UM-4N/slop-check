@@ -160,9 +160,11 @@ function main() {
 
 // The reader of a pipe (`| head`, `| grep -m1`) closing early is the reader
 // choosing to stop, not a failure. Node reports it as an async 'error' event
-// on stdout, so the try/catch below never sees it.
+// on stdout, so the try/catch below never sees it. macOS reports ENOTCONN
+// instead of EPIPE when stdout is a socket, as it is for a child started by
+// Node's spawn.
 process.stdout.on('error', (error) => {
-  if (error.code === 'EPIPE') {
+  if (error.code === 'EPIPE' || error.code === 'ENOTCONN') {
     // Keep the code main() already set, so a score above --max-score still exits 1.
     process.exit();
   }
