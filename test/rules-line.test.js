@@ -69,6 +69,35 @@ describe('focused-test', () => {
     assert.deepEqual(ruleIds('cart.test.js', ['/*', "*/ fit('cart', checkCart);"]), ['focused-test']);
   });
 
+  test('flags focus modifiers such as only.each and concurrent.only', () => {
+    for (const line of [
+      "it.only.each([[1]])('cart %i', checkCart);",
+      "describe.only.each([[1]])('cart %i', checkCart);",
+      "test.only.each([[1]])('cart %i', checkCart);",
+      "test.concurrent.only('cart', checkCart);",
+      "it.concurrent.only.each([[1]])('cart %i', checkCart);",
+      "test.describe.serial.only('cart', checkCart);",
+    ]) {
+      assertFlags('focused-test', 'cart.test.js', line);
+    }
+    assertClean('focused-test', 'cart.test.js', "it.each([[1]])('cart %i', checkCart);");
+  });
+
+  test('leaves a bare fit() under test alone, and keeps Jasmine fit and fdescribe (#185)', () => {
+    for (const line of [
+      'const scale = fit({ width: 10 }, box);',
+      'expect(fit(box)).toEqual(box);',
+      'const result = await fit(box);',
+      'return fit(box).then(done);',
+      'const placed = ready ? fit(a) : fit(b);',
+    ]) {
+      assertClean('focused-test', 'cart.test.js', line);
+    }
+    assertFlags('focused-test', 'cart.test.js', "describe('cart', () => { fit('empties', checkCart); });");
+    assertFlags('focused-test', 'cart.test.js', 'fit(');
+    assertFlags('focused-test', 'cart.test.js', 'fdescribe(`cart`, checkCart);');
+  });
+
   test('ignores text in JavaScript strings continued onto the next line', () => {
     const lines = ['const message = "see \\', 'it.only() in Mocha";'];
     assert.deepEqual(ruleIds('cart.test.js', lines), []);

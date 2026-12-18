@@ -525,21 +525,15 @@ function isLintEscape(ctx) {
   return JVM_SUPPRESS_ALL.test(code);
 }
 
-const FOCUSED_CALL = /(?<![\p{ID_Continue}$\u200c\u200d])(?:(?:test\s*\.\s*describe|describe|it|test|context|suite)\s*\.\s*only|(fit|fdescribe))\s*\(/gu;
+const FOCUSED_CALL = /(?<![\p{ID_Continue}$\u200c\u200d])(?:(?:test\s*\.\s*describe|describe|it|test|context|suite)(?:\s*\.\s*(?:concurrent|serial|parallel))*\s*\.\s*only(?:\s*\.\s*each)?|(fit|fdescribe))\s*\(/gu;
 
-function hasMethodBody(code, start) {
-  let depth = 1;
-  for (let i = start; i < code.length; i += 1) {
-    if (code[i] === '(') {
-      depth += 1;
-    } else if (code[i] === ')') {
-      depth -= 1;
-      if (depth === 0) {
-        return code.slice(i + 1).trimStart().startsWith('{');
-      }
-    }
-  }
-  return false;
+// Jasmine's fit('name', fn) is a statement that opens with a quoted name. A test of a
+// library that exports its own fit(), such as `const scale = fit(box)`, is not a focus.
+function isJasmineFocus(code, match) {
+  const before = code.slice(0, match.index).trimEnd();
+  const after = code.slice(match.index + match[0].length).trimStart();
+  const startsStatement = before === '' || /[;{}]$/.test(before);
+  return startsStatement && (after === '' || after.startsWith('""'));
 }
 
 function isFocusedTest({ code }) {
@@ -548,7 +542,7 @@ function isFocusedTest({ code }) {
     if (before.endsWith('.') || before.endsWith('#')) {
       continue;
     }
-    if (match[1] && hasMethodBody(code, match.index + match[0].length)) {
+    if (match[1] && !isJasmineFocus(code, match)) {
       continue;
     }
     return true;
