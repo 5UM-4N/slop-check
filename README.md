@@ -297,10 +297,16 @@ To use slop-check with the [pre-commit](https://pre-commit.com) framework, add t
 ```yaml
 repos:
   - repo: https://github.com/tisankanj/slop-check
-    rev: vX.Y.Z # use a release tag that includes slop-check-commit-msg
+    rev: v1.4.0
     hooks:
       - id: slop-check
         args: [--max-score, '30']
+```
+
+To check commit messages too, add the `slop-check-commit-msg` hook under `hooks`. It
+ships in the first release after v1.4.0, so set `rev` to that tag or a later one:
+
+```yaml
       - id: slop-check-commit-msg
         args: [--max-score, '0']
 ```
