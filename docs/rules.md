@@ -105,6 +105,11 @@ real code is missing.
 export function saveUser(user) {
   // ... existing code ...
 }
+
+// Good
+export function saveUser(user) {
+  return db.users.save(user);
+}
 ```
 
 ## catch-rethrow
@@ -167,6 +172,9 @@ Why: debug output in a pull request means the change was not cleaned up.
 console.log('user:', user);
 console.log('here');
 debugger;
+
+// Good
+logger.info('user.loaded', { userId: user.id });
 ```
 
 ```python
@@ -280,6 +288,10 @@ Why: the comment was written for the chat, not for the next reader.
 // Bad
 // I've added a guard so this doesn't crash
 if (!user) return null;
+
+// Good
+// Deleted accounts resolve to null before session lookup.
+if (!user) return null;
 ```
 
 "Let's" and "here we" alone are not flagged. Human code uses them all the time.
@@ -303,6 +315,9 @@ Why: this is production code. If the thing matters, do it now or open an issue.
 // Bad
 // In a real application you would hash this password
 user.password = input.password;
+
+// Good
+user.passwordHash = await hashPassword(input.password);
 ```
 
 ## placeholder-value
@@ -362,6 +377,10 @@ Why: emoji in logs break log search and look out of place in production output.
 // Bad
 console.log('✅ User saved');
 // 🚀 fast path
+
+// Good
+logger.info('user.saved', { userId: user.id });
+// Skip validation when the token signature was already verified.
 ```
 
 Emoji used as data (`const icon = '🦄'`) is not flagged.
@@ -393,6 +412,11 @@ Why it is off: plenty of careful human writers use em dashes. In calibration,
 every em dash in express, requests and ky was written by a person. Turn it on if
 your team has decided not to use them.
 
+```text
+Bad:  // Retry once \u2014 wait 5s (using literal U+2014 em dash)
+Good: // Retry once, then wait 5s
+```
+
 ## ai-attribution
 
 High. **Off by default.**
@@ -402,3 +426,8 @@ Catches tool credit in commit messages, such as `Co-Authored-By: Claude`,
 
 Why it is off: many teams require this disclosure, and that is a fair policy.
 Turn it on only if your team has decided commits carry no tool credit.
+
+```text
+Bad:  Co-Authored-By: Claude <noreply@anthropic.com>
+Good: fix: handle missing base branch
+```

@@ -573,6 +573,7 @@ test('escapes commas and percent signs in file paths for annotations', async (t)
 });
 
 test('formatAnnotations escapes workflow command characters and skips non-file findings', () => {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const annotations = formatAnnotations([
     { rule: 'buzzword', weight: 1, message: 'Brochure phrase.', commit: 'abc1234' },
     {
@@ -583,9 +584,16 @@ test('formatAnnotations escapes workflow command characters and skips non-file f
       line: 4,
     },
   ]);
-  assert.deepEqual(annotations, [
+  assert.equal(annotations.length, 1);
+  const split = annotations[0].lastIndexOf(' ');
+  assert.equal(
+    annotations[0].slice(0, split),
     '::warning file=%3A%3Aerror%3A%3Aa%2Cb%25c%0D%0A.js,line=4,title=rule%3Aa%2Cb%25c::100%25 bad%0D%0Anext line: ok, fine',
-  ]);
+  );
+  assert.equal(
+    annotations[0].slice(split + 1),
+    `https://github.com/tisankanj/slop-check/blob/v${version}/docs/rules.md#rule%253Aa%252Cb%2525c`,
+  );
 });
 
 test('the token login request also has a timeout', async (t) => {
@@ -869,4 +877,40 @@ test('new-branch push and workflow_dispatch check changes since origin/main on a
     assert.match(summary, /changes since origin\/main/, eventName);
     assert.match(summary, /empty-catch/, eventName);
   }
+});
+
+test('PR comment links each rule found once below the code block and omits links when clean', async (t) => {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const baseUrl = `https://github.com/tisankanj/slop-check/blob/v${version}/docs/rules.md`;
+
+  const dirty = setup(t, { inputs: { INPUT_ANNOTATIONS: 'false' } });
+  commitFile(dirty.repo, 'c.js', 'debugger;\ndebugger;\n');
+  const dirtyFetch = fakeFetch([{ status: 200, json: [] }, { status: 201, json: {} }]);
+  await quietly(() => runAction({ env: dirty.env, fetchFn: dirtyFetch.fetchFn, cwd: dirty.repo }));
+  const comment = dirtyFetch.calls.find((call) => call.method === 'POST').body.body;
+
+  const fenceEnd = comment.lastIndexOf('\n```\n');
+  assert.ok(fenceEnd !== -1);
+  const belowFence = comment.slice(fenceEnd);
+  assert.match(belowFence, new RegExp(`\\[\\\`empty-catch\\\`\\]\\(${baseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#empty-catch\\)`));
+  assert.match(belowFence, new RegExp(`\\[\\\`debug-leftover\\\`\\]\\(${baseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#debug-leftover\\)`));
+  assert.equal(comment.match(/#empty-catch\)/g).length, 1);
+  assert.equal(comment.match(/#debug-leftover\)/g).length, 1);
+
+  const clean = setup(t, { inputs: { INPUT_ANNOTATIONS: 'false' } });
+  commitFile(clean.repo, 'b.js', 'export const answer = 42;\n');
+  const cleanFetch = fakeFetch([{ status: 200, json: [] }, { status: 201, json: {} }]);
+  await quietly(() => runAction({ env: clean.env, fetchFn: cleanFetch.fetchFn, cwd: clean.repo }));
+  const cleanComment = cleanFetch.calls.find((call) => call.method === 'POST').body.body;
+  assert.ok(!cleanComment.includes('Rules:'));
+});
+
+test('inline annotations end with the rule docs link at the running version', async (t) => {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
+  const { output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  const expectedUrl = `https://github.com/tisankanj/slop-check/blob/v${version}/docs/rules.md#empty-catch`;
+  const line = output.split('\n').find((item) => item.startsWith('::warning file=b.js,line=3,title=empty-catch::'));
+  assert.ok(line, output);
+  assert.ok(line.endsWith(` ${expectedUrl}`), line);
 });

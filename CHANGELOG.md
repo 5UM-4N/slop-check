@@ -12,6 +12,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   in JavaScript and TypeScript, `# noqa` and `# pylint: disable=all` in Python, `//nolint`
   in Go, `@SuppressWarnings("all")` in Java and Kotlin, and `#pragma warning disable` in C#
   ([#189](https://github.com/tisankanj/slop-check/issues/189)).
+- `slop-check --explain <rule>` prints a rule's severity, default status, reason and examples
+  from `docs/rules.md`, which is now included in the npm package. Action PR comments and
+  inline annotations link each rule to its section in `docs/rules.md` at the running version
+  tag ([#194](https://github.com/tisankanj/slop-check/issues/194)).
 
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
