@@ -46,7 +46,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 - On a `push` event to a branch other than the default branch, the Action diffs against the
   default-branch merge base instead of `before`, so merging the default branch into a feature
   branch does not score teammates' lines. Pushes to the default branch still use `before`
-  ([#90](https://github.com/tisankanj/slop-check/issues/90)).
+  ([#90](https://github.com/tisankanj/slop-check/issues/90)). Such a push now scores the whole
+  branch since the merge base and needs the default branch in the checkout: a shallow
+  single-branch checkout, such as `fetch-depth: 2`, now fails with a `fetch-depth: 0` hint instead
+  of scoring from the previous commit.
 
 - `empty-catch` no longer flags a catch that names only a generic type whose arguments carry a
   comma, such as `catch (MyEx<A, B>)` in C# or `catch (std::pair<int, int>)` in C++. A catch

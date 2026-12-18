@@ -143,6 +143,11 @@ Outputs: `score`, `findings` (the number of findings) and `label` (for example
 steps as `${{ steps.slop.outputs.score }}`. Pull requests from forks get a
 read-only token, so they get the job summary but no comment.
 
+On `push`, a branch other than the default branch is compared with its merge base with
+the default branch, so every push scores the whole branch, not only the new commits.
+That needs the default branch in the checkout: use `actions/checkout` with
+`fetch-depth: 0`. A push to the default branch is compared with the commit before the push.
+
 ### Under `pull_request_target`
 
 Some teams use `pull_request_target` so fork PRs get a token that can comment. That event runs
