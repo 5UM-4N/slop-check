@@ -15,6 +15,9 @@ function describeScope(result) {
   if (result.mode === 'staged') {
     return 'staged changes';
   }
+  if (result.mode === 'stdin') {
+    return 'diff from stdin';
+  }
   if (result.baseMissing) {
     return 'uncommitted changes (no base branch found)';
   }
@@ -58,8 +61,9 @@ export function formatText(result, options) {
   const out = [`slop-check  ${describeScope(result)}  ${result.files} ${fileWord}, ${result.addedLines} ${lineWord}`, ''];
 
   if (result.addedLines === 0 && result.findings.length === 0) {
-    // The Action has no --all flag, so it leaves the hint out (#91).
-    out.push(options.allHint === false ? 'Nothing to check.' : 'Nothing to check. Use --all to check every tracked file.', '');
+    // The Action and --stdin have no --all mode to suggest (#91, #193).
+    const showAllHint = options.allHint !== false && result.mode !== 'stdin';
+    out.push(showAllHint ? 'Nothing to check. Use --all to check every tracked file.' : 'Nothing to check.', '');
     return out.join('\n');
   }
 

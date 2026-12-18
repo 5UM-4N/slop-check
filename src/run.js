@@ -38,7 +38,8 @@ function countScannedLines(files) {
 }
 
 export function runCheck(options) {
-  const root = findRepoRoot(options.cwd);
+  const isStdin = options.mode === 'stdin';
+  const root = isStdin ? options.cwd : findRepoRoot(options.cwd);
   const config = options.config || loadConfig(root);
   const enabled = enabledRules(config);
   const isChecked = (path) => !isIgnored(path, config) && getLanguage(path) !== null;
@@ -48,7 +49,9 @@ export function runCheck(options) {
   let files;
   let commits = [];
 
-  if (options.mode === 'all') {
+  if (isStdin) {
+    files = parseDiff(options.diffText || '').filter((file) => isChecked(file.path));
+  } else if (options.mode === 'all') {
     files = getAllFiles(root, isChecked);
   } else if (options.mode === 'staged') {
     files = parseDiff(getDiffText(root, { mode: 'staged' })).filter((file) => isChecked(file.path));
@@ -77,14 +80,14 @@ export function runCheck(options) {
     if (getExtension(file.path) !== 'go') {
       return true;
     }
-    const lines = options.mode === 'all' ? file.lines : headerLines(root, file);
+    const lines = options.mode === 'all' || isStdin ? file.lines : headerLines(root, file);
     return !hasGoGeneratedHeader(lines);
   });
 
   const hasOverrides = Boolean(config.overrides?.length);
   const findings = [];
   for (const file of files) {
-    const sourceLines = options.mode !== 'all' && tracksMultilineStrings(getRuleExtension(file.path))
+    const sourceLines = options.mode !== 'all' && !isStdin && tracksMultilineStrings(getRuleExtension(file.path))
       ? readSourceLines(root, file.path, options.mode === 'staged')
       : null;
     const fileEnabled = hasOverrides ? enabledRules(config, file.path) : enabled;
