@@ -387,7 +387,7 @@ export async function runAction({ env, fetchFn, cwd }) {
     // SHA (new-branch pushes, workflow_dispatch) would otherwise check nothing and pass (#121).
     if (result.baseMissing && isShallowRepository(root)) {
       throw new SlopCheckError(
-        'no base branch found in this shallow clone. Use actions/checkout with fetch-depth: 0.',
+        'no base branch found in this shallow clone. Use actions/checkout with fetch-depth: 0, or set scope: all to check every file.',
       );
     }
   } catch (error) {

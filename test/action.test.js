@@ -836,7 +836,7 @@ test('new-branch push and workflow_dispatch fail on a shallow clone with no defa
     const { env } = setup(t, { eventName, event, inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' } });
     const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
     assert.deepEqual(result, { score: null, failed: true, exitCode: 2 }, eventName);
-    assert.match(output, /::error::.*fetch-depth: 0/, eventName);
+    assert.match(output, /::error::.*fetch-depth: 0, or set scope: all/, eventName);
     assert.equal(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), '', eventName);
   }
 
