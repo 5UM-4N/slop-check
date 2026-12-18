@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { commitFile, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js';
 
 const BIN = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
@@ -217,6 +217,54 @@ test('a closed stdout pipe keeps exit 1 when the score is above --max-score', as
 
   assert.equal(code, 1);
   assert.equal(stderr, '');
+});
+
+// Linux never reports ENOTCONN on its own, so a preload makes the first stdout
+// write fail with the given code, as a reader that has gone away would.
+function runWithStdoutError(t, code, args) {
+  const dir = makeDirtyBranch(t);
+  const preload = join(makeTempDir(t, 'slop-check-preload-'), 'fail-stdout.mjs');
+  writeFileSync(
+    preload,
+    [
+      'const error = Object.assign(new Error(`write ${process.env.STDOUT_ERROR_CODE}`), {',
+      '  code: process.env.STDOUT_ERROR_CODE,',
+      '});',
+      'process.stdout.write = () => {',
+      "  setImmediate(() => process.stdout.emit('error', error));",
+      '  return true;',
+      '};',
+      '',
+    ].join('\n'),
+  );
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, BIN, '--all', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, STDOUT_ERROR_CODE: code },
+  });
+  return { code: result.status, stderr: result.stderr };
+}
+
+test('a reader that closes stdout with ENOTCONN ends the run quietly', (t) => {
+  const noLimit = runWithStdoutError(t, 'ENOTCONN', []);
+  assert.equal(noLimit.code, 0);
+  assert.equal(noLimit.stderr, '');
+
+  const overLimit = runWithStdoutError(t, 'ENOTCONN', ['--max-score', '0']);
+  assert.equal(overLimit.code, 1);
+  assert.equal(overLimit.stderr, '');
+});
+
+test('a reader that closes stdout with EPIPE keeps exit 1 when the score is above --max-score', (t) => {
+  const { code, stderr } = runWithStdoutError(t, 'EPIPE', ['--max-score', '0']);
+  assert.equal(code, 1);
+  assert.equal(stderr, '');
+});
+
+test('other stdout write errors still exit 2 with the error', (t) => {
+  const { code, stderr } = runWithStdoutError(t, 'EIO', []);
+  assert.equal(code, 2);
+  assert.match(stderr, /write EIO/);
 });
 
 test('warns on stderr and in text scope when no base branch is found', (t) => {
