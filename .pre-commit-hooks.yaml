@@ -4,3 +4,10 @@
   entry: slop-check --staged
   language: node
   pass_filenames: false
+
+- id: slop-check-commit-msg
+  name: slop-check commit message
+  description: Catch AI slop in your commit message.
+  entry: slop-check --commit-msg
+  language: node
+  stages: [commit-msg]

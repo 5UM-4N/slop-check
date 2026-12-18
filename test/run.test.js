@@ -525,3 +525,96 @@ test('stdin mode ignores the file on disk when it decides what a comment line si
   const result = runCheck({ cwd: dir, mode: 'stdin', diffText });
   assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['narration-comment', 'app.js', 2]]);
 });
+
+test('commit-msg mode checks a commit message file and skips # lines and scissors diff', (t) => {
+  const dir = makeRepo(t);
+  const msgPath = join(dir, '.git', 'COMMIT_EDITMSG');
+  writeFileSync(
+    msgPath,
+    [
+      'fix: keep #123 references and skip comment lines',
+      '  # indented supercharge is kept by git',
+      '# top-level cutting-edge comment is ignored',
+      'feat: delve into details slop-check-ignore',
+      '# ------------------------ >8 ------------------------',
+      '+// unleash the beast',
+    ].join('\n'),
+  );
+
+  const result = runCheck({ cwd: dir, mode: 'commit-msg', commitMsg: msgPath });
+  assert.equal(result.mode, 'commit-msg');
+  assert.equal(result.base, null);
+  assert.equal(result.files, 0);
+  assert.equal(result.addedLines, 3);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.commit]), [['buzzword', 'message']]);
+});
+
+test('commit-msg mode respects core.commentChar for comments and scissors', (t) => {
+  const dir = makeRepo(t);
+  git(dir, 'config', 'core.commentChar', ';');
+  const msgPath = join(dir, '.git', 'COMMIT_EDITMSG');
+  writeFileSync(
+    msgPath,
+    [
+      'feat: clean title',
+      '# keep markdown heading with supercharge',
+      '; skip semicolon comment with cutting-edge',
+      '; ------------------------ >8 ------------------------',
+      '+// unleash the beast',
+    ].join('\n'),
+  );
+
+  const result = runCheck({ cwd: dir, mode: 'commit-msg', commitMsg: msgPath });
+  assert.equal(result.addedLines, 2);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.commit]), [['buzzword', 'message']]);
+});
+
+test('commit-msg mode resolves precedence between core.commentChar and core.commentString', (t) => {
+  const dir = makeRepo(t);
+  const msgPath = join(dir, '.git', 'COMMIT_EDITMSG');
+
+  git(dir, 'config', 'core.commentChar', '#');
+  git(dir, 'config', 'core.commentString', '//');
+  writeFileSync(
+    msgPath,
+    [
+      'feat: clean title',
+      '// supercharge comment',
+      '// ------------------------ >8 ------------------------',
+      '+// cutting-edge',
+    ].join('\n'),
+  );
+  const afterCommentString = runCheck({ cwd: dir, mode: 'commit-msg', commitMsg: msgPath });
+  assert.equal(afterCommentString.addedLines, 1);
+  assert.deepEqual(afterCommentString.findings, []);
+
+  // Re-setting core.commentChar after core.commentString makes core.commentChar win.
+  git(dir, 'config', '--unset', 'core.commentChar');
+  git(dir, 'config', 'core.commentChar', ';');
+  writeFileSync(msgPath, 'feat: clean title\n// supercharge kept\n; cutting-edge skipped\n');
+  const afterCommentChar = runCheck({ cwd: dir, mode: 'commit-msg', commitMsg: msgPath });
+  assert.equal(afterCommentChar.addedLines, 2);
+  assert.deepEqual(afterCommentChar.findings.map((f) => f.rule), ['buzzword']);
+});
+
+test('commit-msg mode detects non-# auto comment prefix without scissors', (t) => {
+  const dir = makeRepo(t);
+  git(dir, 'config', 'core.commentChar', 'auto');
+  const msgPath = join(dir, '.git', 'COMMIT_EDITMSG');
+  writeFileSync(
+    msgPath,
+    [
+      'feat: clean title',
+      '',
+      '# keep heading with supercharge',
+      '',
+      '; Please enter the commit message for your changes.',
+      '; On branch main',
+      '; cutting-edge comment',
+    ].join('\n'),
+  );
+
+  const result = runCheck({ cwd: dir, mode: 'commit-msg', commitMsg: msgPath });
+  assert.equal(result.addedLines, 2);
+  assert.deepEqual(result.findings.map((f) => f.rule), ['buzzword']);
+});

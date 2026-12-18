@@ -17,6 +17,7 @@ Checks the lines your branch added for leftovers of unreviewed AI output.
 
 Options:
   --staged                 check staged changes only
+  --commit-msg <file>      check a commit message file (for a commit-msg hook)
   --all                    check every tracked file
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
@@ -32,6 +33,7 @@ Options:
 
 const OPTIONS = {
   staged: { type: 'boolean' },
+  'commit-msg': { type: 'boolean' },
   all: { type: 'boolean' },
   stdin: { type: 'boolean' },
   json: { type: 'boolean' },
@@ -107,14 +109,68 @@ function parseMaxScore(value) {
   return number;
 }
 
-function main() {
+const VALUE_OPTIONS = new Set(['--max-score', '--ignore']);
+
+// `--commit-msg` takes the file as a positional so pre-commit can run
+// `slop-check --commit-msg <user-args...> <file>`, while still allowing
+// `--commit-msg=<file>` on the command line.
+function parseCliArgs(argv) {
+  const args = [];
+  let inlineCommitMsg = null;
+  let commitMsgCount = 0;
+  let afterDoubleDash = false;
+  let expectsValue = false;
+  for (const arg of argv) {
+    if (afterDoubleDash) {
+      args.push(arg);
+      continue;
+    }
+    if (expectsValue) {
+      expectsValue = false;
+      args.push(arg);
+      continue;
+    }
+    if (arg === '--') {
+      afterDoubleDash = true;
+      args.push(arg);
+      continue;
+    }
+    if (VALUE_OPTIONS.has(arg)) {
+      expectsValue = true;
+      args.push(arg);
+      continue;
+    }
+    if (arg === '--commit-msg') {
+      commitMsgCount += 1;
+      args.push(arg);
+      continue;
+    }
+    if (arg.startsWith('--commit-msg=')) {
+      commitMsgCount += 1;
+      const file = arg.slice('--commit-msg='.length);
+      if (file === '') {
+        throw new SlopCheckError('--commit-msg needs a commit message file');
+      }
+      inlineCommitMsg = file;
+      args.push('--commit-msg');
+      continue;
+    }
+    args.push(arg);
+  }
+  if (commitMsgCount > 1) {
+    throw new SlopCheckError('use --commit-msg only once');
+  }
   let parsed;
   try {
-    parsed = parseArgs({ options: OPTIONS, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
   } catch (error) {
     throw new SlopCheckError(`${error.message}. Run slop-check --help.`);
   }
-  const flags = parsed.values;
+  return { flags: parsed.values, positionals: parsed.positionals, inlineCommitMsg };
+}
+
+function main() {
+  const { flags, positionals, inlineCommitMsg } = parseCliArgs(process.argv.slice(2));
 
   if (flags.help) {
     process.stdout.write(HELP);
@@ -135,22 +191,43 @@ function main() {
   if (flags.stdin && (flags.staged || flags.all)) {
     throw new SlopCheckError('--stdin cannot be used with --staged or --all');
   }
-  if (flags.stdin && parsed.positionals.length > 0) {
+  if (flags.stdin && flags['commit-msg']) {
+    throw new SlopCheckError('--stdin cannot be used with --commit-msg');
+  }
+  if (flags.stdin && positionals.length > 0) {
     throw new SlopCheckError('--stdin cannot be used with a base');
   }
-  if (flags.staged && flags.all) {
-    throw new SlopCheckError('use --staged or --all, not both');
+  const modeCount = [flags.staged, flags.all, flags['commit-msg']].filter(Boolean).length;
+  if (modeCount > 1) {
+    if (flags.staged && flags.all && !flags['commit-msg']) {
+      throw new SlopCheckError('use --staged or --all, not both');
+    }
+    throw new SlopCheckError('use only one of --staged, --all or --commit-msg');
   }
-  if ((flags.staged || flags.all) && parsed.positionals.length > 0) {
+  let commitMsgFile = null;
+  if (flags['commit-msg']) {
+    const files = inlineCommitMsg !== null ? [inlineCommitMsg, ...positionals] : positionals;
+    if (files.length === 0) {
+      throw new SlopCheckError('--commit-msg needs a commit message file');
+    }
+    if (files.length > 1) {
+      throw new SlopCheckError('give one commit message file with --commit-msg');
+    }
+    commitMsgFile = files[0];
+  } else if ((flags.staged || flags.all) && positionals.length > 0) {
     throw new SlopCheckError('a base only works without --staged or --all');
-  }
-  if (parsed.positionals.length > 1) {
+  } else if (positionals.length > 1) {
     throw new SlopCheckError('give at most one base. Run slop-check --help.');
   }
 
   const flagMaxScore = parseMaxScore(flags['max-score']);
-  const configDir = flags.stdin ? process.cwd() : findRepoRoot(process.cwd());
-  const config = loadConfig(configDir);
+  let config;
+  if (flags['commit-msg']) {
+    config = loadConfigIfInRepo();
+  } else {
+    const configDir = flags.stdin ? process.cwd() : findRepoRoot(process.cwd());
+    config = loadConfig(configDir);
+  }
   for (const warning of config.warnings) {
     process.stderr.write(`slop-check: warning: ${warning}\n`);
   }
@@ -171,9 +248,11 @@ function main() {
     mode = 'staged';
   } else if (flags.all) {
     mode = 'all';
+  } else if (flags['commit-msg']) {
+    mode = 'commit-msg';
   }
   const diffText = flags.stdin ? readFileSync(0, 'utf8') : undefined;
-  const result = runCheck({ cwd: process.cwd(), mode, ref: parsed.positionals[0], config, diffText });
+  const result = runCheck({ cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText });
   if (result.baseMissing) {
     process.stderr.write(
       'slop-check: no base branch found, checking uncommitted changes only. Pass a base, for example: slop-check trunk\n',

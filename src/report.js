@@ -18,6 +18,9 @@ function describeScope(result) {
   if (result.mode === 'stdin') {
     return 'diff from stdin';
   }
+  if (result.mode === 'commit-msg') {
+    return 'commit message';
+  }
   if (result.baseMissing) {
     return 'uncommitted changes (no base branch found)';
   }
@@ -55,14 +58,17 @@ export function formatText(result, options) {
   const useColor = options.color;
   const fileWord = result.files === 1 ? 'file' : 'files';
   let lineWord = result.addedLines === 1 ? 'line' : 'lines';
-  if (result.mode !== 'all') {
+  if (result.mode !== 'all' && result.mode !== 'commit-msg') {
     lineWord = `added ${lineWord}`;
   }
-  const out = [`slop-check  ${describeScope(result)}  ${result.files} ${fileWord}, ${result.addedLines} ${lineWord}`, ''];
+  const counts = result.mode === 'commit-msg'
+    ? `${result.addedLines} ${lineWord}`
+    : `${result.files} ${fileWord}, ${result.addedLines} ${lineWord}`;
+  const out = [`slop-check  ${describeScope(result)}  ${counts}`, ''];
 
   if (result.addedLines === 0 && result.findings.length === 0) {
-    // The Action and --stdin have no --all mode to suggest (#91, #193).
-    const showAllHint = options.allHint !== false && result.mode !== 'stdin';
+    // The Action, --stdin and --commit-msg have no --all mode to suggest (#91, #193, #45).
+    const showAllHint = options.allHint !== false && result.mode !== 'stdin' && result.mode !== 'commit-msg';
     out.push(showAllHint ? 'Nothing to check. Use --all to check every tracked file.' : 'Nothing to check.', '');
     return out.join('\n');
   }
@@ -84,7 +90,10 @@ export function formatText(result, options) {
   let currentCommit = null;
   for (const finding of result.findings.filter((item) => item.commit)) {
     if (finding.commit !== currentCommit) {
-      out.push('', paint(`commit ${finding.commit}`, 'bold', useColor));
+      if (currentFile !== null || currentCommit !== null) {
+        out.push('');
+      }
+      out.push(paint(`commit ${finding.commit}`, 'bold', useColor));
       currentCommit = finding.commit;
     }
     out.push(findingRow('    ', finding, useColor));

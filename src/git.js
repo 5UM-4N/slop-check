@@ -152,6 +152,85 @@ export function getCommits(cwd, base) {
   return commits;
 }
 
+const AUTO_COMMENT_CHARS = '#;@!$%^&|:';
+const SCISSORS_BODY = /^ -+ >8 -+[ \t]*$/;
+const GIT_COMMENT_HINT = /^([#;@!$%^&|:]) (?:Please enter the commit message|On branch |HEAD detached |Changes to be committed:|Changes not staged|Untracked files:|Conflicts:|All conflicts fixed|You are currently |Interactive rebase |Initial commit|No changes)/;
+
+// Git treats core.commentChar and core.commentString as aliases where the last
+// matching entry across config files wins.
+export function getCommentPrefix(cwd) {
+  let raw;
+  try {
+    raw = git(['config', '--get-regexp', '--null', '^core\\.comment(char|string)$'], cwd);
+  } catch {
+    // Unset exits 1; outside a repo or without config, Git defaults to `#`.
+    return '#';
+  }
+  const entries = raw.split('\0').filter(Boolean);
+  const last = entries[entries.length - 1];
+  const nl = last ? last.indexOf('\n') : -1;
+  const value = nl === -1 ? '' : last.slice(nl + 1).replace(/\r$/, '');
+  return value === '' ? '#' : value;
+}
+
+// Under core.commentChar=auto, Git picks a character from AUTO_COMMENT_CHARS
+// that did not start any message line before appending its comment block.
+function resolveAutoCommentPrefix(lines) {
+  for (const line of lines) {
+    if (line.length > 1 && AUTO_COMMENT_CHARS.includes(line[0]) && SCISSORS_BODY.test(line.slice(1))) {
+      return line[0];
+    }
+  }
+  for (const line of lines) {
+    const match = GIT_COMMENT_HINT.exec(line);
+    if (match) {
+      return match[1];
+    }
+  }
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (line.trim() === '') {
+      continue;
+    }
+    if (AUTO_COMMENT_CHARS.includes(line[0]) && (line.length === 1 || line[1] === ' ' || line[1] === '\t')) {
+      return line[0];
+    }
+    break;
+  }
+  return '#';
+}
+
+// Drops the comment lines git adds to COMMIT_EDITMSG (respecting core.commentChar
+// and core.commentString), and everything below a `git commit -v` scissors line.
+export function stripCommitComments(text, commentPrefix = '#') {
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map((line) => line.replace(/\r$/, ''));
+  let prefix = commentPrefix || '#';
+  if (prefix === 'auto') {
+    prefix = resolveAutoCommentPrefix(lines);
+  }
+  const kept = [];
+  for (const line of lines) {
+    if (line.startsWith(prefix) && SCISSORS_BODY.test(line.slice(prefix.length))) {
+      break;
+    }
+    if (line.startsWith(prefix)) {
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
+export function readCommitMessage(filePath, label = filePath, commentPrefix = '#') {
+  let raw;
+  try {
+    raw = readFileSync(filePath, 'utf8');
+  } catch (error) {
+    throw new SlopCheckError(`could not read commit message file "${label}": ${error.message}`);
+  }
+  return stripCommitComments(raw, commentPrefix);
+}
+
 function isBinary(buffer) {
   return buffer.subarray(0, 8000).includes(0);
 }

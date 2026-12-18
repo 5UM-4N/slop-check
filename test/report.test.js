@@ -58,3 +58,25 @@ test('text report uses singular words for one file and one line', () => {
   const one = { ...RESULT, files: 1, addedLines: 1 };
   assert.match(formatText(one, { color: false }), /1 file, 1 added line\n/);
 });
+
+test('text report formats commit-msg mode without file counts or --all hint', () => {
+  const dirty = {
+    base: null,
+    mode: 'commit-msg',
+    files: 0,
+    addedLines: 1,
+    score: 5,
+    label: 'Mostly human',
+    color: 'green',
+    findings: [
+      { rule: 'buzzword', weight: 1, message: 'Marketing words where plain words would do.', commit: 'message' },
+    ],
+  };
+  const text = formatText(dirty, { color: false });
+  assert.match(text, /^slop-check {2}commit message {2}1 line\n\ncommit message\n/);
+  assert.match(text, /buzzword/);
+
+  const empty = { ...dirty, addedLines: 0, findings: [], score: 0, label: 'Hand-written', color: 'brightgreen' };
+  const emptyText = formatText(empty, { color: false });
+  assert.match(emptyText, /^slop-check {2}commit message {2}0 lines\n\nNothing to check\.\n$/);
+});

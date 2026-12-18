@@ -21,6 +21,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   commit messages are unaffected ([#192](https://github.com/tisankanj/slop-check/issues/192)).
 - `--stdin` reads a unified diff from standard input without requiring a git repository
   ([#193](https://github.com/tisankanj/slop-check/issues/193)).
+- `--commit-msg <file>` checks a commit message file before committing, skipping Git comment
+  lines (respecting `core.commentChar` and `core.commentString`) and verbose scissors diffs,
+  alongside a `slop-check-commit-msg` hook with `stages: [commit-msg]` in
+  `.pre-commit-hooks.yaml` ([#45](https://github.com/tisankanj/slop-check/issues/45)).
 
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).

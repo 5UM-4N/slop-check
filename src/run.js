@@ -1,13 +1,13 @@
 // The whole check in one call. The CLI and the GitHub Action both start here.
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
-import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommits, getDiffText, readSourceLines, requireCommits } from './git.js';
+import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommits, getDiffText, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
 import { getExtension, getLanguage, getRuleExtension } from './languages.js';
 import { scoreFindings } from './score.js';
 
@@ -37,7 +37,41 @@ function countScannedLines(files) {
   return count;
 }
 
+function runCommitMessageCheck(options) {
+  if (!options.commitMsg) {
+    throw new SlopCheckError('--commit-msg needs a commit message file');
+  }
+  let config = options.config;
+  if (!config) {
+    try {
+      config = loadConfig(findRepoRoot(options.cwd));
+    } catch {
+      config = loadConfig(options.cwd);
+    }
+  }
+  const enabled = enabledRules(config);
+  const commentPrefix = getCommentPrefix(options.cwd);
+  const message = readCommitMessage(resolve(options.cwd, options.commitMsg), options.commitMsg, commentPrefix);
+  const findings = checkCommit({ sha: 'message', message }, enabled);
+  const addedLines = message.split('\n').filter((line) => line.trim() !== '').length;
+  const score = scoreFindings(findings, addedLines);
+  return {
+    base: null,
+    baseMissing: false,
+    mode: 'commit-msg',
+    files: 0,
+    addedLines,
+    findings,
+    score: score.score,
+    label: score.label,
+    color: score.color,
+  };
+}
+
 export function runCheck(options) {
+  if (options.mode === 'commit-msg') {
+    return runCommitMessageCheck(options);
+  }
   const isStdin = options.mode === 'stdin';
   const root = isStdin ? options.cwd : findRepoRoot(options.cwd);
   const config = options.config || loadConfig(root);
