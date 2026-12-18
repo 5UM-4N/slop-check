@@ -505,3 +505,23 @@ test('stdin mode checks a diff without a git repo and does not read files from d
   assert.equal(result.addedLines, 1);
   assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['empty-catch', 'app.go', 2]]);
 });
+
+test('stdin mode ignores the file on disk when it decides what a comment line sits in (#193)', (t) => {
+  const dir = makeTempDir(t, 'slop-check-stdin-source-');
+  // On disk, line 2 is inside a template literal, so branch mode would not call it a comment.
+  // The piped diff is the only truth in stdin mode: sourceLines stays null and the line is checked.
+  writeFileSync(join(dir, 'app.js'), "const text = `\n// I've added a guard so this doesn't crash\n`;\n");
+  const diffText = [
+    'diff --git a/app.js b/app.js',
+    '--- a/app.js',
+    '+++ b/app.js',
+    '@@ -1,2 +1,3 @@',
+    ' const text = `',
+    "+// I've added a guard so this doesn't crash",
+    ' `;',
+    '',
+  ].join('\n');
+
+  const result = runCheck({ cwd: dir, mode: 'stdin', diffText });
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['narration-comment', 'app.js', 2]]);
+});
