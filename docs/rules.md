@@ -207,6 +207,42 @@ export function saveUser(user: User) {}
 `# type: ignore[attr-defined]` is not flagged: naming the error shows it was a
 choice. `as unknown as T` is not flagged either.
 
+## lint-escape
+
+Low. On by default. JavaScript, TypeScript, Python, Go, Java, Kotlin and C#
+files only. Skips test files.
+
+Catches lint suppressions that name no rule: bare `// eslint-disable-next-line`,
+`// eslint-disable-line` and `/* eslint-disable */` in JavaScript and TypeScript,
+bare `# noqa` and `# pylint: disable=all` in Python, bare `//nolint` in Go,
+`@SuppressWarnings("all")` in Java and Kotlin, and bare `#pragma warning disable`
+in C#.
+
+Why: silencing every lint rule at once hides unrelated bugs alongside the warning
+you meant to skip.
+
+```js
+// Bad
+// eslint-disable-next-line
+const config = require(configPath);
+
+// Good
+// eslint-disable-next-line global-require
+const config = require(configPath);
+```
+
+```python
+# Bad
+from cart import *  # noqa
+
+# Good
+from cart import *  # noqa: F403
+```
+
+Not flagged: any suppression that names a rule or warning id, such as
+`// eslint-disable-next-line no-console`, `# noqa: E501`, `//nolint:errcheck`,
+`@SuppressWarnings("unchecked")` and `#pragma warning disable CS0168`.
+
 ## change-history-comment
 
 Medium. On by default.

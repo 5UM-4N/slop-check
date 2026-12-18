@@ -187,6 +187,44 @@ describe('type-escape', () => {
   });
 });
 
+describe('lint-escape', () => {
+  test('flags bare lint suppressions (#189)', () => {
+    assertFlags('lint-escape', 'a.js', '// eslint-disable-next-line');
+    assertFlags('lint-escape', 'a.ts', '// eslint-disable-line');
+    assertFlags('lint-escape', 'a.js', '/* eslint-disable */');
+    assertFlags('lint-escape', 'a.tsx', '// eslint-disable-next-line -- legacy');
+    assertFlags('lint-escape', 'a.py', 'from cart import *  # noqa');
+    assertFlags('lint-escape', 'a.py', 'import os  # NOQA');
+    assertFlags('lint-escape', 'a.py', '# pylint: disable=all');
+    assertFlags('lint-escape', 'a.go', 'x := run() //nolint');
+    assertFlags('lint-escape', 'a.go', 'x := run() // nolint // legacy');
+    assertFlags('lint-escape', 'a.go', 'x := run() //nolint:all');
+    assertFlags('lint-escape', 'A.java', '@SuppressWarnings("all")');
+    assertFlags('lint-escape', 'A.java', '@SuppressWarnings({"all"})');
+    assertFlags('lint-escape', 'A.kt', '@SuppressWarnings("ALL")');
+    assertFlags('lint-escape', 'A.cs', '#pragma warning disable');
+    assertFlags('lint-escape', 'A.cs', '  #pragma warning disable // temporary');
+  });
+  test('leaves named suppressions, other languages and tests alone (#189)', () => {
+    assertClean('lint-escape', 'a.js', '// eslint-disable-next-line no-console');
+    assertClean('lint-escape', 'a.ts', '// eslint-disable-line @typescript-eslint/no-explicit-any');
+    assertClean('lint-escape', 'a.js', '/* eslint-disable no-undef */');
+    assertClean('lint-escape', 'a.js', '/* eslint-enable */');
+    assertClean('lint-escape', 'a.py', 'from cart import *  # noqa: F403');
+    assertClean('lint-escape', 'a.py', 'x = 1  # noqa: E501');
+    assertClean('lint-escape', 'a.py', '# pylint: disable=too-many-arguments');
+    assertClean('lint-escape', 'a.go', 'x := run() //nolint:errcheck');
+    assertClean('lint-escape', 'A.java', '@SuppressWarnings("unchecked")');
+    assertClean('lint-escape', 'A.java', '// @SuppressWarnings("all")');
+    assertClean('lint-escape', 'A.cs', '#pragma warning disable CS0168');
+    assertClean('lint-escape', 'A.cs', '#pragma warning restore');
+    assertClean('lint-escape', 'A.cs', '// #pragma warning disable');
+    assertClean('lint-escape', 'test/a.js', '// eslint-disable-next-line');
+    assertClean('lint-escape', 'test/a.py', 'from cart import *  # noqa');
+    assertClean('lint-escape', 'a.rb', '# noqa');
+  });
+});
+
 describe('change-history-comment', () => {
   test('flags comments about the edit', () => {
     assertFlags('change-history-comment', 'a.js', '// Updated to use the new API');
