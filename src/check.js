@@ -7,6 +7,25 @@ import { RULES } from './rules.js';
 // Very long lines are almost always minified or generated code.
 export const MAX_LINE_LENGTH = 1000;
 const IGNORE_MARKER = 'slop-check-ignore';
+const KNOWN_RULE_IDS = new Set(RULES.map((rule) => rule.id));
+
+function ignoredRulesFor(text) {
+  const idx = text.indexOf(IGNORE_MARKER);
+  if (idx === -1) {
+    return null;
+  }
+  const after = text.slice(idx + IGNORE_MARKER.length);
+  const firstMatch = after.match(/^\s+([a-z0-9][a-z0-9-]*)/);
+  if (!firstMatch || !KNOWN_RULE_IDS.has(firstMatch[1])) {
+    return 'all';
+  }
+  const listMatch = after.trimStart().match(/^([a-z0-9][a-z0-9-]*(?:\s*,\s*[a-z0-9][a-z0-9-]*)*)/);
+  return new Set(
+    listMatch[1]
+      .split(/\s*,\s*/)
+      .filter((id) => KNOWN_RULE_IDS.has(id)),
+  );
+}
 
 function commentOf(text, style, extension, state) {
   return style === 'text' ? null : getComment(text, style, extension, state);
@@ -308,7 +327,8 @@ export function checkFile(file, enabled) {
 
   for (let i = 0; i < file.lines.length; i += 1) {
     const line = file.lines[i];
-    if (line.text.length > MAX_LINE_LENGTH || line.text.includes(IGNORE_MARKER)) {
+    const ignored = ignoredRulesFor(line.text);
+    if (line.text.length > MAX_LINE_LENGTH || ignored === 'all') {
       continue;
     }
 
@@ -332,6 +352,9 @@ export function checkFile(file, enabled) {
     }
     const ctx = { text: line.text, ...comments[i], previousIsComment, next, lookahead: readLookahead(file.lines, comments, i), file: activeInfo };
     for (const rule of activeRules) {
+      if (ignored && ignored.has(rule.id)) {
+        continue;
+      }
       if (rule.check(ctx)) {
         findings.push({ rule: rule.id, weight: rule.weight, message: rule.message, file: file.path, line: line.number });
       }
@@ -355,11 +378,15 @@ export function checkCommit(commit, enabled) {
   const findings = [];
 
   for (const text of commit.message.split('\n')) {
-    if (text.includes(IGNORE_MARKER)) {
+    const ignored = ignoredRulesFor(text);
+    if (ignored === 'all') {
       continue;
     }
     const ctx = { text, comment: null, isCommentLine: false, previousIsComment: false, next: null, file: COMMIT_TEXT };
     for (const rule of rules) {
+      if (ignored && ignored.has(rule.id)) {
+        continue;
+      }
       if (rule.check(ctx)) {
         findings.push({ rule: rule.id, weight: rule.weight, message: rule.message, commit: commit.sha.slice(0, 7) });
       }

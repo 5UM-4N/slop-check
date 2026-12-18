@@ -338,3 +338,58 @@ test('all and branch modes skip tracked symlinks to source files', (t) => {
   assert.equal(branch.files, 1);
   assert.equal(branch.addedLines, 2);
 });
+
+test('slop-check-ignore skips only named rules when followed by known rule ids', (t) => {
+  const dir = makeRepo(t);
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  commitFile(
+    dir,
+    'ignore.js',
+    [
+      'try { load(); } catch (err) {} // slop-check-ignore restating-comment',
+      'try { save(); } catch (err) {} // slop-check-ignore empty-catch',
+      'debugger; // slop-check-ignore',
+      'debugger; // slop-check-ignore: test fixture',
+      'try { run(); } catch (err) { debugger; } // slop-check-ignore empty-catch, debug-leftover',
+    ].join('\n') + '\n',
+  );
+
+  const branch = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual(
+    branch.findings.map((f) => [f.rule, f.file, f.line]),
+    [['empty-catch', 'ignore.js', 1]],
+  );
+});
+
+test('slop-check-ignore supports comma-separated rule ids in commit messages', (t) => {
+  const dir = makeRepo(t);
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'a.js'), 'const a = 1;\n');
+  git(dir, 'add', '.');
+  git(
+    dir,
+    'commit',
+    '-q',
+    '-m',
+    'feat: supercharge 🚀 <!-- slop-check-ignore buzzword, emoji-in-code -->',
+  );
+
+  const branch = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual(branch.findings, []);
+
+  writeFileSync(join(dir, 'b.js'), 'const b = 2;\n');
+  git(dir, 'add', '.');
+  git(
+    dir,
+    'commit',
+    '-q',
+    '-m',
+    'feat: supercharge 🚀 <!-- slop-check-ignore emoji-in-code -->',
+  );
+
+  const branch2 = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual(
+    branch2.findings.map((f) => f.rule),
+    ['buzzword'],
+  );
+});
