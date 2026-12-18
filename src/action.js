@@ -86,6 +86,9 @@ function pickBaseSha(eventName, event, root) {
   if (event.pull_request) {
     return event.pull_request.base.sha;
   }
+  if (event.merge_group?.base_sha) {
+    return event.merge_group.base_sha;
+  }
   if (eventName === 'push' && event.before && event.before !== ZERO_SHA) {
     if (commitExists(root, event.before)) {
       return event.before;

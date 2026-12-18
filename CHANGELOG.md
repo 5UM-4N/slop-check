@@ -40,6 +40,9 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 - On macOS, a reader that closes stdout early no longer makes the CLI print a stack trace and
   exit 2. The run ends quietly with the exit code it already had
   ([#140](https://github.com/tisankanj/slop-check/issues/140)).
+- The Action uses `merge_group.base_sha` on `merge_group` runs instead of falling back to a
+  guessed default branch, and the README workflow example includes `merge_group`
+  ([#50](https://github.com/tisankanj/slop-check/issues/50)).
 
 - `empty-catch` no longer flags a catch that names only a generic type whose arguments carry a
   comma, such as `catch (MyEx<A, B>)` in C# or `catch (std::pair<int, int>)` in C++. A catch
