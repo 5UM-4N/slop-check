@@ -50,6 +50,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   branch since the merge base and needs the default branch in the checkout: a shallow
   single-branch checkout, such as `fetch-depth: 2`, now fails with a `fetch-depth: 0` hint instead
   of scoring from the previous commit.
+- In the GitHub Action, a new-branch `push` (all-zero `before`) or an event with no base such as
+  `workflow_dispatch` fails with the `fetch-depth: 0` hint on a shallow clone when no default base
+  branch is present, instead of checking nothing and passing with score 0
+  ([#121](https://github.com/tisankanj/slop-check/issues/121)).
 
 - `empty-catch` no longer flags a catch that names only a generic type whose arguments carry a
   comma, such as `catch (MyEx<A, B>)` in C# or `catch (std::pair<int, int>)` in C++. A catch

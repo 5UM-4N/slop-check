@@ -819,3 +819,54 @@ test('push to a feature branch on a full single-branch clone without the default
     assert.equal(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), '', label);
   }
 });
+
+test('new-branch push and workflow_dispatch fail on a shallow clone with no default base (#121)', async (t) => {
+  const source = makeDirtyBranch(t);
+  git(source, 'checkout', '-q', 'main');
+  const work = makeTempDir(t, 'slop-check-shallow-121-');
+  git(work, 'clone', '-q', '--depth', '1', '--branch', 'feature', '--single-branch', `file://${source}`, 'shallow');
+  const clone = join(work, 'shallow');
+  assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'true');
+
+  const cases = [
+    { eventName: 'push', event: { before: '0'.repeat(40), after: git(clone, 'rev-parse', 'HEAD').trim() } },
+    { eventName: 'workflow_dispatch', event: {} },
+  ];
+  for (const { eventName, event } of cases) {
+    const { env } = setup(t, { eventName, event, inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' } });
+    const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+    assert.deepEqual(result, { score: null, failed: true, exitCode: 2 }, eventName);
+    assert.match(output, /::error::.*fetch-depth: 0/, eventName);
+    assert.equal(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), '', eventName);
+  }
+
+  const allRun = setup(t, {
+    eventName: 'workflow_dispatch',
+    event: {},
+    inputs: { INPUT_SCOPE: 'all', INPUT_COMMENT: 'false' },
+  });
+  const allResult = await quietly(() => runAction({ env: allRun.env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+  assert.deepEqual(allResult, { score: 25, failed: false });
+});
+
+test('new-branch push and workflow_dispatch check changes since origin/main on a full clone (#121)', async (t) => {
+  const source = makeDirtyBranch(t);
+  git(source, 'checkout', '-q', 'main');
+  const work = makeTempDir(t, 'slop-check-full-121-');
+  git(work, 'clone', '-q', `file://${source}`, 'full');
+  const clone = join(work, 'full');
+  git(clone, 'checkout', '-q', 'feature');
+
+  const cases = [
+    { eventName: 'push', event: { before: '0'.repeat(40), after: git(clone, 'rev-parse', 'HEAD').trim() } },
+    { eventName: 'workflow_dispatch', event: {} },
+  ];
+  for (const { eventName, event } of cases) {
+    const { env } = setup(t, { eventName, event, inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' } });
+    const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+    assert.deepEqual(result, { score: 25, failed: true }, eventName);
+    const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+    assert.match(summary, /changes since origin\/main/, eventName);
+    assert.match(summary, /empty-catch/, eventName);
+  }
+});

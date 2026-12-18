@@ -383,6 +383,13 @@ export async function runAction({ env, fetchFn, cwd }) {
     result = inputs.scope === 'all'
       ? runCheck({ cwd: workdir, mode: 'all', config })
       : runCheck({ cwd: workdir, mode: 'branch', ...pickBase(env.GITHUB_EVENT_NAME, event, root), config });
+    // A shallow single-branch checkout has no default base ref, so events without a base
+    // SHA (new-branch pushes, workflow_dispatch) would otherwise check nothing and pass (#121).
+    if (result.baseMissing && isShallowRepository(root)) {
+      throw new SlopCheckError(
+        'no base branch found in this shallow clone. Use actions/checkout with fetch-depth: 0.',
+      );
+    }
   } catch (error) {
     if (!(error instanceof SlopCheckError)) {
       throw error;
