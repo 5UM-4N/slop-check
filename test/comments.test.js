@@ -202,3 +202,10 @@ test('finds Julia line and nested #= =# block comments', () => {
   assert.equal(getComment("y = A' # ... existing code ...", 'hash', 'jl'), '... existing code ...');
   assert.equal(getComment("y = A'' # ... existing code ...", 'hash', 'jl'), '... existing code ...');
 });
+
+test('a leading ! is dropped from a Zig doc comment only', () => {
+  assert.equal(getComment('//! Let me check', 'slash', 'zig'), 'Let me check');
+  assert.equal(getComment('//! Let me check', 'slash', 'rs'), '! Let me check');
+  assert.equal(getComment('//! Let me check', 'slash', 'js'), '! Let me check');
+  assert.equal(getComment('//! Let me check', 'slash', 'sol'), '! Let me check');
+});

@@ -432,8 +432,8 @@ export function getComment(text, style, extension = '', state = null) {
   if (index === -1) {
     return null;
   }
-  // Strip leading ! on slash comments so Zig and Rust //! doc comments read cleanly.
-  const leading = style === 'slash' ? /^[/!#-]+/ : /^[/#-]+/;
+  // Zig `//!` is a doc comment, so its `!` is dropped. Other languages keep their reading.
+  const leading = style === 'slash' && extension === 'zig' ? /^[/!#-]+/ : /^[/#-]+/;
   return trimmed.slice(index + marker.length).replace(leading, '').trim();
 }
 
