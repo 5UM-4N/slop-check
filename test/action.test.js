@@ -705,3 +705,117 @@ test('merge_group with a missing base_sha fails with the fetch-depth hint (#50)'
   assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
   assert.match(output, /::error::.*fetch-depth: 0/);
 });
+test('push that merges main into a feature branch scores only the feature branch lines (#90)', async (t) => {
+  const { repo, env } = setup(t, { eventName: 'push', inputs: { INPUT_COMMENT: 'false' } });
+  commitFile(repo, 'b.js', 'export const ok = 1;\n');
+  const before = git(repo, 'rev-parse', 'HEAD').trim();
+  git(repo, 'checkout', '-q', 'main');
+  commitFile(repo, 'teammate.js', 'try {\n  run();\n} catch (e) {}\ndebugger;\n');
+  git(repo, 'checkout', '-q', 'feature');
+  git(repo, 'merge', '-q', '--no-ff', '-m', 'Merge main into feature', 'main');
+  const after = git(repo, 'rev-parse', 'HEAD').trim();
+
+  writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({
+    ref: 'refs/heads/feature',
+    before,
+    after,
+    repository: { default_branch: 'main' },
+  }));
+  const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: 0, failed: false });
+  assert.doesNotMatch(output, /teammate\.js/);
+  assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /changes since main/);
+});
+
+test('push that merges a non-main default branch still reports the feature branch own slop (#90)', async (t) => {
+  const { repo, env } = setup(t, { eventName: 'push', inputs: { INPUT_COMMENT: 'false' } });
+  git(repo, 'branch', '-m', 'main', 'develop');
+  const before = git(repo, 'rev-parse', 'HEAD').trim();
+  git(repo, 'checkout', '-q', 'develop');
+  commitFile(repo, 'teammate.js', 'debugger;\n');
+  git(repo, 'checkout', '-q', 'feature');
+  git(repo, 'merge', '-q', '--no-ff', '-m', 'Merge develop into feature', 'develop');
+  const after = git(repo, 'rev-parse', 'HEAD').trim();
+
+  writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({
+    ref: 'refs/heads/feature',
+    before,
+    after,
+    repository: { default_branch: 'develop' },
+  }));
+  const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: 25, failed: false });
+  assert.match(output, /^::warning file=b\.js,line=3,title=empty-catch::/m);
+  assert.doesNotMatch(output, /teammate\.js/);
+  assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /changes since develop/);
+});
+
+test('push to the default branch still uses before (#90)', async (t) => {
+  const { repo, env } = setup(t, { eventName: 'push', inputs: { INPUT_COMMENT: 'false' } });
+  git(repo, 'checkout', '-q', 'main');
+  const before = git(repo, 'rev-parse', 'HEAD').trim();
+  commitFile(repo, 'main-change.js', 'try {\n  run();\n} catch (e) {}\n');
+  const after = git(repo, 'rev-parse', 'HEAD').trim();
+
+  writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({
+    ref: 'refs/heads/main',
+    before,
+    after,
+    repository: { default_branch: 'main' },
+  }));
+  const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: 25, failed: false });
+  assert.match(output, /^::warning file=main-change\.js,line=3,title=empty-catch::/m);
+  assert.ok(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8').includes(before.slice(0, 7)));
+});
+
+test('push to a feature branch on a shallow clone without the default branch fails with the fetch-depth hint (#90)', async (t) => {
+  const source = makeDirtyBranch(t);
+  const parentSha = git(source, 'rev-parse', 'HEAD~1').trim();
+  const work = makeTempDir(t, 'slop-check-clone-');
+  git(work, 'clone', '-q', '--depth', '1', `file://${source}`, 'shallow');
+  const clone = join(work, 'shallow');
+  const event = {
+    ref: 'refs/heads/feature',
+    before: parentSha,
+    after: git(clone, 'rev-parse', 'HEAD').trim(),
+    repository: { default_branch: 'main' },
+  };
+  const { env } = setup(t, { eventName: 'push', event, inputs: { INPUT_COMMENT: 'false' } });
+  const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+  assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
+  assert.match(output, /::error::.*fetch-depth: 0/);
+});
+
+test('push to a feature branch on a full single-branch clone without the default branch fails instead of falling back to before (#90)', async (t) => {
+  const source = makeDirtyBranch(t);
+  commitFile(source, 'b.js', 'export const ok = 1;\n');
+  const validBefore = git(source, 'rev-parse', 'HEAD').trim();
+  git(source, 'checkout', '-q', 'main');
+  commitFile(source, 'teammate.js', 'try {\n  run();\n} catch (e) {}\ndebugger;\n');
+  git(source, 'checkout', '-q', 'feature');
+  git(source, 'merge', '-q', '--no-ff', '-m', 'Merge main into feature', 'main');
+  git(source, 'checkout', '-q', 'main');
+
+  const work = makeTempDir(t, 'slop-check-single-branch-');
+  git(work, 'clone', '-q', '--branch', 'feature', '--single-branch', `file://${source}`, 'single');
+  const clone = join(work, 'single');
+  assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'false');
+  assert.doesNotThrow(() => git(clone, 'rev-parse', '--verify', '--quiet', `${validBefore}^{commit}`));
+  const after = git(clone, 'rev-parse', 'HEAD').trim();
+
+  for (const [label, before] of [['valid before', validBefore], ['all-zero before', '0'.repeat(40)]]) {
+    const event = {
+      ref: 'refs/heads/feature',
+      before,
+      after,
+      repository: { default_branch: 'main' },
+    };
+    const { env } = setup(t, { eventName: 'push', event, inputs: { INPUT_COMMENT: 'false' } });
+    const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+    assert.deepEqual(result, { score: null, failed: true, exitCode: 2 }, label);
+    assert.match(output, /::error::slop-check: base branch main is not in this clone\. Use actions\/checkout with fetch-depth: 0\./, label);
+    assert.doesNotMatch(output, /teammate\.js/, label);
+    assert.equal(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), '', label);
+  }
+});

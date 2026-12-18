@@ -43,6 +43,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 - The Action uses `merge_group.base_sha` on `merge_group` runs instead of falling back to a
   guessed default branch, and the README workflow example includes `merge_group`
   ([#50](https://github.com/tisankanj/slop-check/issues/50)).
+- On a `push` event to a branch other than the default branch, the Action diffs against the
+  default-branch merge base instead of `before`, so merging the default branch into a feature
+  branch does not score teammates' lines. Pushes to the default branch still use `before`
+  ([#90](https://github.com/tisankanj/slop-check/issues/90)).
 
 - `empty-catch` no longer flags a catch that names only a generic type whose arguments carry a
   comma, such as `catch (MyEx<A, B>)` in C# or `catch (std::pair<int, int>)` in C++. A catch
