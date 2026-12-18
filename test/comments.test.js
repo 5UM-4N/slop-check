@@ -169,3 +169,36 @@ test('Rust character literals do not start a comment', () => {
   assert.equal(getComment(String.raw`let quote = '\''; // escaped`, 'slash', 'rs'), 'escaped');
   assert.equal(getComment("let slash = '/';", 'slash', 'rs'), null);
 });
+
+test('finds Zig and Solidity doc and block comments', () => {
+  assert.equal(getComment('// ... existing code ...', 'slash', 'zig'), '... existing code ...');
+  assert.equal(getComment('/// ... existing code ...', 'slash', 'zig'), '... existing code ...');
+  assert.equal(getComment('//! ... existing code ...', 'slash', 'zig'), '... existing code ...');
+  assert.equal(getComment('/// @notice ... existing code ...', 'slash', 'sol'), '@notice ... existing code ...');
+  assert.equal(getComment('/* ... existing code ... */', 'slash', 'sol'), '... existing code ...');
+});
+
+test('finds PowerShell line and <# #> block comments', () => {
+  assert.equal(getComment('# ... existing code ...', 'hash', 'ps1'), '... existing code ...');
+  assert.equal(getComment('<# ... existing code ... #>', 'hash', 'ps1'), '... existing code ...');
+  assert.equal(getComment('$x = 1 <# ... existing code ... #>', 'hash', 'psm1'), '... existing code ...');
+  assert.equal(getComment('$x = 1 <# note #> # ... existing code ...', 'hash', 'ps1'), '... existing code ...');
+  assert.equal(getComment('$x = 1 <# note #> #', 'hash', 'ps1'), 'note');
+  assert.equal(getComment('$s = "<# not a comment #>"', 'hash', 'ps1'), null);
+  assert.equal(getComment(String.raw`$path = "C:\temp\" # ... existing code ...`, 'hash', 'ps1'), '... existing code ...');
+  assert.equal(getComment('Write-Host `$x # ... existing code ...', 'hash', 'ps1'), '... existing code ...');
+  assert.equal(getComment('# <# not a block', 'hash', 'ps1'), '<# not a block');
+  assert.equal(getComment('#!/usr/bin/env pwsh', 'hash', 'ps1'), null);
+});
+
+test('finds Julia line and nested #= =# block comments', () => {
+  assert.equal(getComment('# ... existing code ...', 'hash', 'jl'), '... existing code ...');
+  assert.equal(getComment('#= ... existing code ... =#', 'hash', 'jl'), '... existing code ...');
+  assert.equal(getComment('x = 1 #= ... existing code ... =#', 'hash', 'jl'), '... existing code ...');
+  assert.equal(getComment('x = 1 #= note =# # ... existing code ...', 'hash', 'jl'), '... existing code ...');
+  assert.equal(getComment('#=#==#=# x = 1', 'hash', 'jl'), '#==#');
+  assert.equal(getComment('#= outer #= inner =# ... existing code ... =#', 'hash', 'jl'), 'outer #= inner =# ... existing code ...');
+  assert.equal(getComment('s = "#= not a comment =#"', 'hash', 'jl'), null);
+  assert.equal(getComment("y = A' # ... existing code ...", 'hash', 'jl'), '... existing code ...');
+  assert.equal(getComment("y = A'' # ... existing code ...", 'hash', 'jl'), '... existing code ...');
+});
