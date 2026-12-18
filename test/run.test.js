@@ -393,3 +393,93 @@ test('slop-check-ignore supports comma-separated rule ids in commit messages', (
     ['buzzword'],
   );
 });
+
+test('overrides turn rules off only for matching paths in branch, staged and all modes', (t) => {
+  const dir = makeRepo(t);
+  writeFileSync(join(dir, '.slopcheckrc.json'), JSON.stringify({
+    rules: { 'em-dash': 'on' },
+    overrides: [
+      { files: ['docs/**'], rules: { 'em-dash': 'off' } },
+      { files: ['tools/dev-server/**'], rules: { 'debug-leftover': 'off' } },
+    ],
+  }));
+  git(dir, 'add', '.slopcheckrc.json');
+  git(dir, 'commit', '-q', '-m', 'chore: add config');
+
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  mkdirSync(join(dir, 'tools', 'dev-server'), { recursive: true });
+
+  writeFileSync(join(dir, 'src', 'app.js'), `// hello \u2014 world\ndebugger;\n`);
+  writeFileSync(join(dir, 'docs', 'guide.md'), `Supercharge your workflow \u2014 read on.\n`);
+  writeFileSync(join(dir, 'tools', 'dev-server', 'index.js'), `// dev \u2014 server\ndebugger;\n`);
+  git(dir, 'add', '.');
+
+  const expected = [
+    ['buzzword', 'docs/guide.md'],
+    ['em-dash', 'src/app.js'],
+    ['debug-leftover', 'src/app.js'],
+    ['em-dash', 'tools/dev-server/index.js'],
+  ];
+
+  const staged = runCheck({ cwd: dir, mode: 'staged' });
+  assert.deepEqual(staged.findings.map((f) => [f.rule, f.file]), expected);
+
+  git(dir, 'commit', '-q', '-m', 'feat: add files');
+  const branch = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual(branch.findings.map((f) => [f.rule, f.file]), expected);
+
+  const all = runCheck({ cwd: dir, mode: 'all' });
+  assert.deepEqual(all.findings.map((f) => [f.rule, f.file]), expected);
+});
+
+test('later overrides win over earlier ones during runCheck', (t) => {
+  const dir = makeRepo(t);
+  writeFileSync(join(dir, '.slopcheckrc.json'), JSON.stringify({
+    rules: { 'em-dash': 'on' },
+    overrides: [
+      { files: ['docs/**'], rules: { 'em-dash': 'off' } },
+      { files: ['docs/strict/**'], rules: { 'em-dash': 'on' } },
+    ],
+  }));
+  git(dir, 'add', '.slopcheckrc.json');
+  git(dir, 'commit', '-q', '-m', 'chore: add config');
+
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  mkdirSync(join(dir, 'docs', 'strict'), { recursive: true });
+  commitFile(dir, 'docs/casual.md', `Plain note \u2014 fine here.\n`);
+  commitFile(dir, 'docs/strict/policy.md', `Strict note \u2014 flagged here.\n`);
+
+  const result = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file]), [['em-dash', 'docs/strict/policy.md']]);
+});
+
+test('overrides never apply to commit messages', (t) => {
+  const dir = makeRepo(t);
+  writeFileSync(join(dir, '.slopcheckrc.json'), JSON.stringify({
+    rules: { 'em-dash': 'on', buzzword: 'on' },
+    overrides: [
+      { files: ['**'], rules: { 'em-dash': 'off', buzzword: 'off', 'ai-attribution': 'on' } },
+    ],
+  }));
+  git(dir, 'add', '.slopcheckrc.json');
+  git(dir, 'commit', '-q', '-m', 'chore: add config');
+
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  commitFile(
+    dir,
+    'note.md',
+    `Supercharge this note \u2014 quiet in files.\n`,
+    `feat: supercharge note \u2014 fast\n\nCo-Authored-By: Claude <noreply@anthropic.com>`,
+  );
+
+  const result = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual(
+    result.findings.map((f) => [f.rule, Boolean(f.commit), f.file || null]),
+    [
+      ['em-dash', true, null],
+      ['buzzword', true, null],
+    ],
+  );
+});

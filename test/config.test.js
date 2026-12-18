@@ -69,7 +69,7 @@ test('dots and other characters are literal', () => {
 
 test('no config file gives defaults', (t) => {
   const config = loadConfig(dirWithConfig(t));
-  assert.deepEqual(config, { rules: {}, ignore: [], maxScore: null, warnings: [], errors: [] });
+  assert.deepEqual(config, { rules: {}, ignore: [], overrides: [], maxScore: null, warnings: [], errors: [] });
   assert.ok(enabledRules(config).has('empty-catch'));
   assert.ok(!enabledRules(config).has('em-dash'));
   assert.ok(!enabledRules(config).has('ai-attribution'));
@@ -193,4 +193,105 @@ test('a string maxScore is reported as an error', (t) => {
   assert.equal(config.errors.length, 1);
   assert.match(config.errors[0], /maxScore/);
   assert.equal(config.maxScore, null);
+});
+
+test('overrides turn rules on and off for matching paths using ignore glob rules', (t) => {
+  const content = JSON.stringify({
+    rules: { 'em-dash': 'on' },
+    overrides: [
+      { files: ['docs/**'], rules: { 'em-dash': 'off' } },
+      { files: ['tools/dev-server/'], rules: { 'debug-leftover': 'off' } },
+      { files: ['scripts/?.js', '*.md'], rules: { buzzword: 'off' } },
+      { files: ['notes'], rules: { 'placeholder-value': 'off' } },
+    ],
+  });
+  const config = loadConfig(dirWithConfig(t, content));
+  assert.deepEqual(config.warnings, []);
+  assert.deepEqual(config.errors, []);
+
+  assert.equal(enabledRules(config).has('em-dash'), true);
+  assert.equal(enabledRules(config, 'src/app.js').has('em-dash'), true);
+  assert.equal(enabledRules(config, 'src/app.js').has('debug-leftover'), true);
+
+  assert.equal(enabledRules(config, 'docs/guide.md').has('em-dash'), false);
+  assert.equal(enabledRules(config, 'docs/guide.md').has('buzzword'), false);
+  assert.equal(enabledRules(config, 'docs/sub/page.txt').has('em-dash'), false);
+  assert.equal(enabledRules(config, 'docs/sub/page.txt').has('buzzword'), true);
+
+  assert.equal(enabledRules(config, 'tools/dev-server/index.js').has('debug-leftover'), false);
+  assert.equal(enabledRules(config, 'tools/dev-server/index.js').has('em-dash'), true);
+  assert.equal(enabledRules(config, 'tools/dev-server-2/index.js').has('debug-leftover'), true);
+
+  assert.equal(enabledRules(config, 'scripts/a.js').has('buzzword'), false);
+  assert.equal(enabledRules(config, 'scripts/ab.js').has('buzzword'), true);
+  assert.equal(enabledRules(config, 'packages/notes/a.js').has('placeholder-value'), false);
+});
+
+test('later overrides win over earlier ones and over top-level rules', (t) => {
+  const content = JSON.stringify({
+    rules: { 'em-dash': 'off', 'debug-leftover': 'off' },
+    overrides: [
+      { files: ['docs/**'], rules: { 'em-dash': 'on', buzzword: 'off' } },
+      { files: ['docs/notes/**'], rules: { 'em-dash': 'off' } },
+      { files: ['./src/**'], rules: { 'debug-leftover': 'on' } },
+    ],
+  });
+  const config = loadConfig(dirWithConfig(t, content));
+  assert.deepEqual(config.warnings, []);
+
+  assert.equal(enabledRules(config, 'docs/guide.md').has('em-dash'), true);
+  assert.equal(enabledRules(config, 'docs/guide.md').has('buzzword'), false);
+
+  assert.equal(enabledRules(config, 'docs/notes/draft.md').has('em-dash'), false);
+  assert.equal(enabledRules(config, 'docs/notes/draft.md').has('buzzword'), false);
+
+  assert.equal(enabledRules(config, 'src/main.js').has('debug-leftover'), true);
+  assert.equal(enabledRules(config, 'lib/main.js').has('debug-leftover'), false);
+});
+
+test('overrides validation warns on malformed entries and keeps valid rules', (t) => {
+  const nonArray = loadConfig(dirWithConfig(t, '{ "overrides": {} }'));
+  assert.equal(nonArray.errors.length, 0);
+  assert.equal(nonArray.warnings.length, 1);
+  assert.match(nonArray.warnings[0], /"overrides"/);
+  assert.deepEqual(nonArray.overrides, []);
+
+  const content = JSON.stringify({
+    overrides: [
+      'docs/**',
+      { rules: { 'em-dash': 'off' } },
+      { files: [], rules: { 'em-dash': 'off' } },
+      { files: ['docs/**'] },
+      { files: ['docs/**'], rules: { 'em-dash': 'off', nope: 'off', buzzword: 'maybe' } },
+      { file: ['src/**'], files: ['src/**'], rules: { 'em-dash': 'on' } },
+    ],
+  });
+  const config = loadConfig(dirWithConfig(t, content));
+  assert.equal(config.errors.length, 0);
+  assert.ok(config.warnings.some((w) => /overrides\[0\]/.test(w) && /object/.test(w)));
+  assert.ok(config.warnings.some((w) => /overrides\[1\]/.test(w) && /"files"/.test(w)));
+  assert.ok(config.warnings.some((w) => /overrides\[2\]/.test(w) && /"files"/.test(w)));
+  assert.ok(config.warnings.some((w) => /overrides\[3\]/.test(w) && /"rules"/.test(w)));
+  assert.ok(config.warnings.some((w) => /unknown rule "nope"/.test(w)));
+  assert.ok(config.warnings.some((w) => /rule "buzzword".*"on" or "off"/.test(w)));
+  assert.ok(config.warnings.some((w) => /unknown key "file".*Did you mean "files"\?/.test(w)));
+
+  // Valid rules in partially invalid entries still take effect.
+  assert.equal(config.overrides.length, 2);
+  assert.equal(enabledRules(config, 'docs/a.md').has('em-dash'), false);
+  assert.equal(enabledRules(config, 'src/a.js').has('em-dash'), true);
+});
+
+test('misspelled top-level overrides key gets a suggestion and empty overrides give no warnings', (t) => {
+  const typo = loadConfig(dirWithConfig(t, '{ "override": [] }'));
+  assert.deepEqual(typo.warnings, ['unknown key "override" in .slopcheckrc.json. Did you mean "overrides"?']);
+
+  const empty = loadConfig(dirWithConfig(t, '{ "overrides": [] }'));
+  assert.deepEqual(empty.warnings, []);
+  assert.deepEqual(empty.overrides, []);
+});
+
+test('enabledRules handles a config object without overrides', () => {
+  const enabled = enabledRules({ rules: { 'em-dash': 'on' } }, 'src/app.js');
+  assert.equal(enabled.has('em-dash'), true);
 });

@@ -81,12 +81,14 @@ export function runCheck(options) {
     return !hasGoGeneratedHeader(lines);
   });
 
+  const hasOverrides = Boolean(config.overrides?.length);
   const findings = [];
   for (const file of files) {
     const sourceLines = options.mode !== 'all' && tracksMultilineStrings(getRuleExtension(file.path))
       ? readSourceLines(root, file.path, options.mode === 'staged')
       : null;
-    findings.push(...checkFile({ ...file, sourceLines }, enabled));
+    const fileEnabled = hasOverrides ? enabledRules(config, file.path) : enabled;
+    findings.push(...checkFile({ ...file, sourceLines }, fileEnabled));
   }
   for (const commit of commits) {
     findings.push(...checkCommit(commit, enabled));
