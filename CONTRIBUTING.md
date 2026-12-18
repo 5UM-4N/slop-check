@@ -45,6 +45,7 @@ way.
 | `src/config.js` | `.slopcheckrc.json` and ignore patterns |
 | `src/action.js` | GitHub Action: summary, PR comment, pass or fail |
 | `src/action-main.js` | The file GitHub runs; it only starts `src/action.js` |
+| `scripts/calibrate.js` | Runs every rule on pinned human-written repos to check false positives |
 
 ## Adding or changing a rule
 
@@ -52,15 +53,23 @@ way.
    plain sentence that says what to do.
 2. Add tests with two kinds of cases: lines it **flags**, and lines it **does
    not flag**. Every false positive you know about becomes a "does not flag" case.
-3. Run it on a few repos written by people, for example:
+3. Check your rule on human code with the calibration script
+   ([scripts/calibrate.js](scripts/calibrate.js)):
 
    ```bash
-   git clone --depth 1 https://github.com/expressjs/express /tmp/express
-   cd /tmp/express && node /path/to/slop-check/bin/slop-check.js --all --json
+   npm run calibrate                       # summary table across express, requests, cobra and ky
+   npm run calibrate -- --rule <rule-id>   # every finding of one rule with file, line and text
+   node scripts/calibrate.js --json        # machine-readable JSON for scripts or comparisons
    ```
 
-   **The bar: the rule may be wrong at most once in ten findings.** Say in the
-   pull request which repos you tried and how many findings were wrong.
+   The first run clones the four pinned repos into `.calibrate-cache/` (git-ignored) and
+   later runs reuse that cache offline. Existing unowned or modified cache folders are
+   never deleted or overwritten; remove `.calibrate-cache/` manually or pass a clean
+   `--cache-dir` to start fresh.
+
+   **The bar: the rule may be wrong at most once in ten findings.** Paste the
+   calibration table or `--rule` counts in the pull request and say how many
+   findings were wrong.
 4. Add a section to `docs/rules.md` with a bad and a good example, and a row to
    the rules table in `README.md`.
 

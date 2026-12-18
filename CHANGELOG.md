@@ -30,6 +30,11 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 - Support for Zig (`.zig`), Solidity (`.sol`), PowerShell (`.ps1`, `.psm1`) and Julia (`.jl`) files,
   including PowerShell `<# ... #>` and nested Julia `#= ... =#` block comments
   ([#195](https://github.com/tisankanj/slop-check/issues/195)).
+- `npm run calibrate` ([scripts/calibrate.js](scripts/calibrate.js)) clones pinned commits of
+  express, requests, cobra and ky into `.calibrate-cache/` once and runs `slop-check --all --json`
+  with every rule turned on (`em-dash` included). Prints findings per rule, per repo and per
+  1,000 lines, and supports `--rule <id>` to inspect each finding with its file and line, plus
+  `--json` for machine-readable output ([#196](https://github.com/tisankanj/slop-check/issues/196)).
 
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
