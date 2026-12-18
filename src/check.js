@@ -1,6 +1,6 @@
 // Runs the enabled rules over one file's added lines.
 
-import { BLOCK_LINE_STAR, getComment, tracksMultilineStrings } from './comments.js';
+import { BLOCK_LINE_STAR, getComment, readJavaScriptCode, tracksMultilineStrings } from './comments.js';
 import { getLanguage, getRuleExtension, isExampleFile, isTestFile } from './languages.js';
 import { RULES } from './rules.js';
 
@@ -293,14 +293,18 @@ function findRustTestLines(lines, comments) {
   return marked;
 }
 
-function readAddedComments(file, info) {
-  const source = file.sourceLines;
-  if (!source || !file.lines.every(({ number, text }) => source[number - 1]?.text === text)) {
-    return readComments(file.lines, info.style, info.extension);
-  }
+function readAddedLineData(file, info, needsCode) {
+  const useSource = file.sourceLines && file.lines.every(({ number, text }) => file.sourceLines[number - 1]?.text === text);
+  const lines = useSource ? file.sourceLines : file.lines;
   // Unchanged lines supply lexical context, but are not passed to the rules.
-  const comments = readComments(source, info.style, info.extension);
-  return file.lines.map(({ number }) => comments[number - 1]);
+  const data = readComments(lines, info.style, info.extension);
+  if (needsCode) {
+    const code = readJavaScriptCode(lines, info.extension);
+    for (let i = 0; i < lines.length; i += 1) {
+      data[i].code = code[i];
+    }
+  }
+  return useSource ? file.lines.map(({ number }) => data[number - 1]) : data;
 }
 
 export function checkFile(file, enabled) {
@@ -319,7 +323,7 @@ export function checkFile(file, enabled) {
   const docInfo = { ...info, style: 'text' };
   const rules = RULES.filter((rule) => rule.scope === 'line' && enabled.has(rule.id) && rule.appliesTo(info));
   const docRules = rules.filter((rule) => rule.appliesTo(docInfo));
-  const comments = readAddedComments(file, info);
+  const comments = readAddedLineData(file, info, rules.some((rule) => rule.needsCode));
   const testInfo = { ...info, isTest: true };
   const testRules = rules.filter((rule) => rule.appliesTo(testInfo));
   const testLines = info.extension === 'rs' && !info.isTest ? findRustTestLines(file.lines, comments) : new Set();

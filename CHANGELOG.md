@@ -25,6 +25,8 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   lines (respecting `core.commentChar` and `core.commentString`) and verbose scissors diffs,
   alongside a `slop-check-commit-msg` hook with `stages: [commit-msg]` in
   `.pre-commit-hooks.yaml` ([#45](https://github.com/tisankanj/slop-check/issues/45)).
+- `focused-test` flags focused calls such as `it.only()` and `fdescribe()` in
+  JavaScript and TypeScript test files ([#185](https://github.com/tisankanj/slop-check/issues/185)).
 
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).

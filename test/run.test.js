@@ -103,6 +103,26 @@ test('staged mode ignores unstaged edits', (t) => {
   assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged' })), ['debug-leftover']);
 });
 
+test('focused tests are flagged in branch, staged and all modes', (t) => {
+  const dir = makeRepo(t);
+  const path = 'cart.test.js';
+  commitFile(dir, path, 'const example = `\ncart\n`;\n/* Example:\ncart\n*/\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+
+  const callees = ['describe.only', 'it.only', 'test.only', 'context.only', 'suite.only',
+    'test.describe.only', 'fit', 'fdescribe'];
+  const focused = callees.map((callee) => `${callee}('cart', checkCart);`);
+  const lines = ['const example = `', focused[0], '`;', '/* Example:', focused[1], '*/', ...focused];
+  writeFileSync(join(dir, path), lines.join('\n') + '\n');
+  git(dir, 'add', path);
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode, ref: mode === 'branch' ? 'main' : undefined });
+    assert.deepEqual(result.findings.map(({ rule, file, line, weight }) => [rule, file, line, weight]),
+      callees.map((_, index) => ['focused-test', path, index + 7, 5]), mode);
+  }
+});
+
 test('diff modes read multiline openers on unchanged lines', (t) => {
   const dir = makeRepo(t);
   commitFile(dir, 'prompt.js', 'const prompt = `\nWelcome\n`;\n// Let me check\n');

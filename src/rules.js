@@ -525,6 +525,37 @@ function isLintEscape(ctx) {
   return JVM_SUPPRESS_ALL.test(code);
 }
 
+const FOCUSED_CALL = /(?<![\p{ID_Continue}$\u200c\u200d])(?:(?:test\s*\.\s*describe|describe|it|test|context|suite)\s*\.\s*only|(fit|fdescribe))\s*\(/gu;
+
+function hasMethodBody(code, start) {
+  let depth = 1;
+  for (let i = start; i < code.length; i += 1) {
+    if (code[i] === '(') {
+      depth += 1;
+    } else if (code[i] === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        return code.slice(i + 1).trimStart().startsWith('{');
+      }
+    }
+  }
+  return false;
+}
+
+function isFocusedTest({ code }) {
+  for (const match of code.matchAll(FOCUSED_CALL)) {
+    const before = code.slice(0, match.index).trimEnd();
+    if (before.endsWith('.') || before.endsWith('#')) {
+      continue;
+    }
+    if (match[1] && hasMethodBody(code, match.index + match[0].length)) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 export const RULES = [
   {
     id: 'empty-catch',
@@ -534,6 +565,16 @@ export const RULES = [
     message: 'Error swallowed. Log it, handle it, or let it throw.',
     appliesTo: isCodeFile,
     check: isEmptyCatch,
+  },
+  {
+    id: 'focused-test',
+    weight: HIGH,
+    defaultOn: true,
+    scope: 'line',
+    needsCode: true,
+    message: 'Remove the test focus so the other tests run too.',
+    appliesTo: (file) => isCodeFile(file) && file.isTest && JAVASCRIPT_EXTENSIONS.includes(file.extension),
+    check: isFocusedTest,
   },
   {
     id: 'placeholder-code',
