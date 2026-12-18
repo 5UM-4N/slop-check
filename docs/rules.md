@@ -412,8 +412,10 @@ Why it is off: plenty of careful human writers use em dashes. In calibration,
 every em dash in express, requests and ky was written by a person. Turn it on if
 your team has decided not to use them.
 
+In the Bad line, `<U+2014>` stands for the em dash character itself.
+
 ```text
-Bad:  // Retry once \u2014 wait 5s (using literal U+2014 em dash)
+Bad:  // Retry once <U+2014> wait 5s
 Good: // Retry once, then wait 5s
 ```
 

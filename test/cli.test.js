@@ -323,6 +323,8 @@ test('--explain documents every rule with severity, default status, why, and Bad
     assert.match(result.stdout, /\bWhy(?: it is off)?:/, rule.id);
     assert.match(result.stdout, /\bBad[:\s]/, rule.id);
     assert.match(result.stdout, /\bGood[:\s]/, rule.id);
+    // A JavaScript escape in a Markdown example prints as six plain characters.
+    assert.doesNotMatch(result.stdout, /\\u[0-9a-f]{4}/i, rule.id);
   }
 });
 
