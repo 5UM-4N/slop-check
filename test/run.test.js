@@ -371,6 +371,7 @@ test('slop-check-ignore skips only named rules when followed by known rule ids',
       'debugger; // slop-check-ignore',
       'debugger; // slop-check-ignore: test fixture',
       'try { run(); } catch (err) { debugger; } // slop-check-ignore empty-catch, debug-leftover',
+      'try { run(); } catch (err) { debugger; } // slop-check-ignore empty-catch debug-leftover',
     ].join('\n') + '\n',
   );
 

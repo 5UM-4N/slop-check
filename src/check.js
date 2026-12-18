@@ -19,10 +19,10 @@ function ignoredRulesFor(text) {
   if (!firstMatch || !KNOWN_RULE_IDS.has(firstMatch[1])) {
     return 'all';
   }
-  const listMatch = after.trimStart().match(/^([a-z0-9][a-z0-9-]*(?:\s*,\s*[a-z0-9][a-z0-9-]*)*)/);
+  const listMatch = after.trimStart().match(/^([a-z0-9][a-z0-9-]*(?:[\s,]+[a-z0-9][a-z0-9-]*)*)/);
   return new Set(
     listMatch[1]
-      .split(/\s*,\s*/)
+      .split(/[\s,]+/)
       .filter((id) => KNOWN_RULE_IDS.has(id)),
   );
 }
