@@ -182,6 +182,16 @@ function assertCleanWorkingTree(repoDir) {
   }
 }
 
+// runRepoCheck writes .slopcheckrc.json and removes it when the check ends. A run that
+// was stopped mid-check (Ctrl-C) leaves it behind, and the clean check below would then
+// refuse the cache. The file is ours only while git does not track it.
+function removeLeftoverConfig(repoDir) {
+  const status = runGit(['status', '--porcelain', '--untracked-files=all', '--', '.slopcheckrc.json'], repoDir);
+  if (status.trim() === '?? .slopcheckrc.json') {
+    unlinkSync(join(repoDir, '.slopcheckrc.json'));
+  }
+}
+
 function hasCommit(repoDir, commit) {
   try {
     runGit(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], repoDir);
@@ -219,6 +229,7 @@ export function ensureRepo(repo, cacheDir, options = {}) {
         `${repoDir} already exists and is not a calibration cache checkout for ${repo.name}. Remove it or choose a different --cache-dir.`,
       );
     }
+    removeLeftoverConfig(repoDir);
     assertCleanWorkingTree(repoDir);
     if (readHeadCommit(repoDir) === repo.commit) {
       return { dir: repoDir, cached: true };

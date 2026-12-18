@@ -188,6 +188,18 @@ test('ensureRepo fails clearly on dirty or untracked cache checkouts without mut
   assert.equal(readFileSync(untrackedPath, 'utf8'), 'scratch\n');
 });
 
+test('ensureRepo removes a .slopcheckrc.json that a stopped run left behind', (t) => {
+  const origin = makeRepo(t);
+  const firstSha = git(origin, 'rev-parse', 'HEAD').trim();
+  const cacheDir = makeTempDir(t, 'slop-cal-leftover-');
+  const { dir } = ensureRepo({ name: 'sample', url: origin, commit: firstSha }, cacheDir);
+
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{}\n');
+  const again = ensureRepo({ name: 'sample', url: origin, commit: firstSha }, cacheDir);
+  assert.equal(again.cached, true);
+  assert.ok(!existsSync(join(dir, '.slopcheckrc.json')));
+});
+
 test('ensureRepo refuses ignored files and never overwrites them when switching pinned commits', (t) => {
   const origin = makeRepo(t);
   commitFile(origin, '.gitignore', 'ignored.txt\n', 'chore: ignore file');
